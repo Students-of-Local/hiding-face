@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/primary.svg" width="128" height="128" alt="Hiding Face logo: round golden face with two hands raised over its eyes">
+  <img src="assets/brand/primary.svg" width="128" height="128" alt="Hiding Face logo: smiling yellow face hiding behind two raised hands with one eye peeking through parted fingers">
 </p>
 
 <h1 align="center">Hiding Face</h1>

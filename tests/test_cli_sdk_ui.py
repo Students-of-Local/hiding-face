@@ -106,8 +106,10 @@ def test_local_ui_server_endpoints_and_loopback_guard(tmp_path: Path) -> None:
             assert resp.status == 200
             assert resp.headers.get("X-Frame-Options") == "DENY"
             assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+            assert resp.headers.get("Referrer-Policy") == "no-referrer"
             html = resp.read().decode("utf-8")
             assert "Hiding Face" in html
+            assert "not affiliated with" in html.lower()
             assert "\u2014" not in html
             assert "\u2013" not in html
 
@@ -135,5 +137,24 @@ def test_local_ui_server_endpoints_and_loopback_guard(tmp_path: Path) -> None:
             decision = json.loads(resp.read().decode("utf-8"))
             assert decision["tier"] == "covered"
             assert decision["attestation_required"] is True
+
+        qreq = urllib.request.Request(
+            f"{url}/api/quote-preview",
+            data=json.dumps(
+                {
+                    "recipient_address": "0x243eeB1ae280044bcAA675185f1907477dfFd6a5",
+                    "asset": "USDC",
+                    "chain_id": 8453,
+                    "price_per_1k_tokens_atomic": 50000,
+                    "max_tokens": 1000,
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(qreq) as resp:
+            qout = json.loads(resp.read().decode("utf-8"))
+            assert qout["amount_atomic"] == 50000
+            assert qout["eip681_uri"].startswith("ethereum:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913@8453/transfer")
     finally:
         server.stop()

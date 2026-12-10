@@ -46,7 +46,6 @@ dev = [
 
 [project.scripts]
 hidingface = "hidingface.cli:main"
-hf-hide = "hidingface.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Students-of-Local/hiding-face"

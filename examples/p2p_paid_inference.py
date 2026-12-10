@@ -29,7 +29,7 @@ async def main() -> None:
         manifest = store.pack_model(
             weight_file,
             hidingface.ModelMetadata(
-                model_id="community/llama-7b",
+                model_id="local/sample-7b",
                 version="1.0.0",
                 license="Apache-2.0",
                 origin_country="US",

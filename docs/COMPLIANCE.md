@@ -2,7 +2,10 @@
 
 *This document explains the technical compliance architecture of Hiding
 Face. It is not legal advice; consult qualified counsel for your
-jurisdiction and deployment.*
+jurisdiction and deployment. Hiding Face is an independent open-source
+software framework by Students of Local; it hosts zero models, operates
+zero centralized hubs, and is not affiliated with or endorsed by Hugging
+Face, Inc. or any third party.*
 
 ## Legislative Context
 

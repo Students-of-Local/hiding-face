@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import ssl
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -71,12 +72,17 @@ class PullReport:
 async def _open_connection_with_optional_socks5(
     host: str,
     port: int,
+    use_tls: bool = False,
     proxy_url: str | None = None,
     timeout: float = 15.0,
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    """Open TCP stream directly or via RFC 1928 SOCKS5h (remote DNS, Tor-ready)."""
+    """Open TCP/TLS stream directly or via RFC 1928 SOCKS5h (remote DNS, Tor-ready)."""
+    ssl_ctx = ssl.create_default_context() if use_tls else None
     if not proxy_url:
-        return await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+        return await asyncio.wait_for(
+            asyncio.open_connection(host, port, ssl=ssl_ctx, server_hostname=host if use_tls else None),
+            timeout=timeout,
+        )
 
     parsed = urlparse(proxy_url)
     if parsed.scheme not in ("socks5", "socks5h"):
@@ -116,6 +122,11 @@ async def _open_connection_with_optional_socks5(
             await asyncio.wait_for(reader.readexactly(18), timeout=timeout)
         else:
             raise SwarmError(f"SOCKS5 proxy returned unknown address type {atyp}.")
+        if use_tls and ssl_ctx is not None:
+            await asyncio.wait_for(
+                writer.start_tls(ssl_ctx, server_hostname=host),
+                timeout=timeout,
+            )
         return reader, writer
     except Exception:
         writer.close()
@@ -132,11 +143,14 @@ async def _http_get(
 ) -> tuple[int, dict[str, str], bytes]:
     clean_base = validate_peer_url(peer_url)
     parsed = urlparse(clean_base)
+    use_tls = parsed.scheme == "https"
     host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    port = parsed.port or (443 if use_tls else 80)
     full_path = f"{parsed.path}{path}"
 
-    reader, writer = await _open_connection_with_optional_socks5(host, port, proxy_url=proxy_url, timeout=timeout)
+    reader, writer = await _open_connection_with_optional_socks5(
+        host, port, use_tls=use_tls, proxy_url=proxy_url, timeout=timeout
+    )
     try:
         req_headers = {
             "Host": parsed.netloc,
@@ -386,7 +400,7 @@ class SwarmNode:
 
                 token: ComplianceAttestationToken | None = None
                 if decision.attestation_required:
-                    raw_hdr = headers.get("x-hf-attestation", "").strip()
+                    raw_hdr = headers.get("x-hidingface-attestation", "").strip()
                     if not raw_hdr:
                         self.stats["compliance_denials"] += 1
                         self.ledger.append(
@@ -567,7 +581,7 @@ class SwarmClient:
 
         req_headers: dict[str, str] = {}
         if attestation is not None:
-            req_headers["X-HF-Attestation"] = encode_token_header(attestation)
+            req_headers["X-HidingFace-Attestation"] = encode_token_header(attestation)
 
         all_chunks = [c for entry in manifest.files for c in entry.chunks]
         missing = [c for c in all_chunks if not self.store.has_chunk(c.sha256)]

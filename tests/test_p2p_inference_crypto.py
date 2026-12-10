@@ -34,6 +34,7 @@ from hidingface.payments import (
     issue_invoice,
 )
 from hidingface.policy import load_policy
+from hidingface.security import SecurityError
 from hidingface.store import ModelStore
 from hidingface.swarm import ComplianceDeniedError
 from hidingface.types import AssuranceLevel, ModelMetadata, TransferAction
@@ -332,3 +333,52 @@ def test_openai_compatible_backend_adapter(tmp_path: Path) -> None:
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=2.0)
+
+
+def test_concurrent_double_spend_race_blocked_and_rpc_ssrf_rejected(tmp_path: Path) -> None:
+    with pytest.raises(SecurityError):
+        EvmJsonRpcVerifier(rpc_url="file:///etc/passwd")
+
+    async def _run() -> None:
+        store, _ = _seed_model(tmp_path, "local/race-7b", params_b=7.0)
+        policy = load_policy("trace-act-hr11301")
+        payer_key = KeyPair.generate()
+        pricing = PricingSchedule(recipient_address=PROVIDER_ADDR, asset="USDC", chain_id=8453, min_request_atomic=10_000)
+
+        class SlowVerifier(SignedVoucherVerifier):
+            def verify_payment(self, invoice: Any, proof: Any) -> None:
+                super().verify_payment(invoice, proof)
+                import time
+
+                time.sleep(0.05)
+
+        node = InferenceNode(
+            store=store,
+            policy=policy,
+            backend=EchoTestBackend(),
+            pricing=pricing,
+            payment_verifier=SlowVerifier(trusted_payer_pubkeys={payer_key.public_key_b64}),
+            host="127.0.0.1",
+            port=0,
+        )
+        url = await node.start()
+        try:
+            client = InferenceClient()
+            inv = await client.quote(url, "local/race-7b", max_tokens=64)
+            assert inv is not None
+            proof = create_signed_voucher_proof(inv, payer_key)
+            req = InferenceRequest(model_id="local/race-7b", prompt="race test", max_tokens=64)
+
+            results = await asyncio.gather(
+                *(client.infer(url, req, payment_proof=proof) for _ in range(5)),
+                return_exceptions=True,
+            )
+            successes = [r for r in results if not isinstance(r, BaseException)]
+            denials = [r for r in results if isinstance(r, PaymentRequiredError)]
+            assert len(successes) == 1
+            assert len(denials) == 4
+            assert node.stats["payments_verified"] == 1
+        finally:
+            await node.stop()
+
+    asyncio.run(_run())

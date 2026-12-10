@@ -6,6 +6,7 @@ local model files ready for llama.cpp, Ollama, or Local Studio.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -172,7 +173,7 @@ class ModelStore:
                 raise SecurityError(f"Refusing to pack '{rel_path}': {reason}")
 
             chunks: list[ChunkRef] = []
-            file_hasher_chunks: list[bytes] = []
+            file_hasher = hashlib.sha256()
             idx = 0
             total_size = 0
             with abs_file.open("rb") as fh:
@@ -183,11 +184,11 @@ class ModelStore:
                     digest = self.put_chunk(buf)
                     chunks.append(ChunkRef(index=idx, sha256=digest, size=len(buf)))
                     all_chunk_hashes.append(digest)
-                    file_hasher_chunks.append(buf)
+                    file_hasher.update(buf)
                     total_size += len(buf)
                     idx += 1
 
-            file_sha = sha256_hex(b"".join(file_hasher_chunks))
+            file_sha = file_hasher.hexdigest()
             entries.append(
                 FileEntry(
                     path=rel_path,
@@ -293,13 +294,13 @@ class ModelStore:
             dest = safe_resolve_under(target_root, entry.path)
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
-            chunks_bytes: list[bytes] = []
+            file_hasher = hashlib.sha256()
             with tmp.open("wb") as fh:
                 for chunk in entry.chunks:
                     data = self.get_chunk(chunk.sha256)
                     fh.write(data)
-                    chunks_bytes.append(data)
-            if sha256_hex(b"".join(chunks_bytes)) != entry.sha256:
+                    file_hasher.update(data)
+            if file_hasher.hexdigest() != entry.sha256:
                 tmp.unlink(missing_ok=True)
                 raise SecurityError(f"Assembled file '{entry.path}' failed full SHA-256 verification.")
             tmp.replace(dest)

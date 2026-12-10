@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -58,6 +59,7 @@ from hidingface.types import (
 )
 
 MAX_INFERENCE_REQUEST_BYTES = 2 * 1024 * 1024
+MAX_ACTIVE_INVOICES = 4096
 
 
 class PaymentRequiredError(SwarmError):
@@ -219,11 +221,14 @@ async def _http_request(
 ) -> tuple[int, dict[str, str], bytes]:
     clean_base = validate_peer_url(peer_url)
     parsed = urlparse(clean_base)
+    use_tls = parsed.scheme == "https"
     host = parsed.hostname or "127.0.0.1"
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    port = parsed.port or (443 if use_tls else 80)
     full_path = f"{parsed.path}{path}"
 
-    reader, writer = await _open_connection_with_optional_socks5(host, port, proxy_url=proxy_url, timeout=timeout)
+    reader, writer = await _open_connection_with_optional_socks5(
+        host, port, use_tls=use_tls, proxy_url=proxy_url, timeout=timeout
+    )
     try:
         req_headers = {
             "Host": parsed.netloc,
@@ -298,6 +303,7 @@ class InferenceNode:
         self.port = port
         self._server: asyncio.AbstractServer | None = None
         self._invoices: dict[str, InferenceInvoice] = {}
+        self._inflight_payments: set[str] = set()
         self.stats = {
             "completions_served": 0,
             "quotes_issued": 0,
@@ -341,12 +347,21 @@ class InferenceNode:
 
     def _mint_and_store_invoice(self, manifest: ModelManifest, max_tokens: int) -> InferenceInvoice:
         assert self.pricing is not None
+        now = int(time.time())
+        expired = [k for k, v in self._invoices.items() if v.expires_at <= now]
+        for k in expired:
+            self._invoices.pop(k, None)
+        while len(self._invoices) >= MAX_ACTIVE_INVOICES:
+            oldest_key = next(iter(self._invoices))
+            self._invoices.pop(oldest_key, None)
+
         inv = issue_invoice(
             model_id=manifest.metadata.model_id,
             merkle_root=manifest.merkle_root,
             max_tokens=max_tokens,
             pricing=self.pricing,
             provider_key=self.provider_key,
+            now=now,
         )
         self._invoices[inv.invoice_id] = inv
         self.stats["quotes_issued"] += 1
@@ -454,7 +469,7 @@ class InferenceNode:
 
                 token: ComplianceAttestationToken | None = None
                 if decision.attestation_required:
-                    raw_att = headers.get("x-hf-attestation", "").strip()
+                    raw_att = headers.get("x-hidingface-attestation", "").strip()
                     if not raw_att:
                         self.stats["compliance_denials"] += 1
                         await self._send_json(
@@ -482,11 +497,11 @@ class InferenceNode:
                         await self._send_json(writer, 403, "Forbidden", {"error": "ATTESTATION_INVALID", "detail": str(exc)})
                         return
 
-                # 2. HTTP 402 direct P2P crypto settlement check
+                # 2. HTTP 402 direct P2P crypto settlement check (with concurrent double-spend lock)
                 payment_verified = False
                 invoice_id: str | None = None
                 if self.pricing is not None and not self.pricing.is_free:
-                    raw_proof = headers.get("x-hf-payment-proof", "").strip()
+                    raw_proof = headers.get("x-hidingface-payment-proof", "").strip()
                     if not raw_proof:
                         inv = self._mint_and_store_invoice(manifest, req_obj.max_tokens)
                         await self._send_json(
@@ -497,20 +512,24 @@ class InferenceNode:
                         )
                         return
 
+                    reserved_key: str | None = None
                     try:
                         proof = decode_payment_header(raw_proof)
+                        replay_key = proof.replay_key
+                        if replay_key in self._inflight_payments or self.spent_store.is_spent(replay_key):
+                            raise PaymentError("Payment proof has already been redeemed (replay rejected).")
                         invoice = self._invoices.get(proof.invoice_id)
                         if invoice is None:
                             raise PaymentError(f"Unknown or expired invoice_id '{proof.invoice_id}'.")
                         if invoice.model_id != manifest.metadata.model_id or req_obj.max_tokens > invoice.max_tokens:
                             raise PaymentError("Request exceeds the quoted model or max_tokens for this invoice.")
                         verify_invoice_signature(invoice, self.provider_key.public_key_b64)
-                        replay_key = proof.replay_key
-                        if self.spent_store.is_spent(replay_key):
-                            raise PaymentError("Payment proof has already been redeemed (replay rejected).")
+                        self._inflight_payments.add(replay_key)
+                        reserved_key = replay_key
                         assert self.payment_verifier is not None
-                        self.payment_verifier.verify_payment(invoice, proof)
+                        await asyncio.to_thread(self.payment_verifier.verify_payment, invoice, proof)
                         self.spent_store.mark_spent(replay_key, invoice.invoice_id)
+                        self._invoices.pop(invoice.invoice_id, None)
                         payment_verified = True
                         invoice_id = invoice.invoice_id
                         self.stats["payments_verified"] += 1
@@ -523,6 +542,9 @@ class InferenceNode:
                             {"error": "PAYMENT_INVALID", "detail": str(exc)},
                         )
                         return
+                    finally:
+                        if reserved_key is not None:
+                            self._inflight_payments.discard(reserved_key)
 
                 # 3. Run inference via pluggable backend
                 text, prompt_toks, comp_toks = await self.backend.generate(manifest, req_obj)
@@ -607,9 +629,9 @@ class InferenceClient:
     ) -> InferenceResponse:
         headers: dict[str, str] = {}
         if attestation is not None:
-            headers["X-HF-Attestation"] = encode_token_header(attestation)
+            headers["X-HidingFace-Attestation"] = encode_token_header(attestation)
         if payment_proof is not None:
-            headers["X-HF-Payment-Proof"] = encode_payment_header(payment_proof)
+            headers["X-HidingFace-Payment-Proof"] = encode_payment_header(payment_proof)
 
         payload = json.dumps(request.to_dict()).encode("utf-8")
         status, _, body = await _http_request(

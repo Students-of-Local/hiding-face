@@ -1,8 +1,8 @@
-"""Local web console for Hiding Face (127.0.0.1 only, zero external assets).
+"""Local protocol workbench UI for Hiding Face (127.0.0.1 only, zero external assets).
 
-Provides a clean local dashboard to inspect stored models, run live TRACE Act
-policy evaluations across adaptive rulepacks, and audit the zero-PII hash-chained
-compliance receipt ledger.
+Distinct obsidian-and-parchment local console for inspecting the operator's own
+local node, running live TRACE Act policy simulations, generating EIP-681
+crypto quotes for Rainbow/EVM wallets, and auditing the zero-PII receipt chain.
 """
 
 from __future__ import annotations
@@ -11,10 +11,10 @@ import json
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 
 from hidingface.attestation import ReceiptLedger, TrustedIssuerRegistry
+from hidingface.payments import DEFAULT_USDC_CONTRACTS, PricingSchedule
 from hidingface.policy import (
     DEFAULT_POLICY_NAME,
     PolicyRulepack,
@@ -54,21 +54,22 @@ def _render_html() -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<title>Hiding Face Local Console</title>
+<title>Hiding Face Local Protocol Workbench</title>
 <style>
   :root {{
-    --bg: #F6F4EE;
-    --surface: #FFFFFF;
-    --ink: #111622;
-    --muted: #525B6C;
-    --border: #D9D5CA;
-    --accent: #D98E00;
-    --accent-bg: #F2A900;
-    --dark-band: #111622;
-    --dark-ink: #F4F6FA;
+    --bg: #F3EFE6;
+    --surface: #FCFBF8;
+    --ink: #161B26;
+    --muted: #50596B;
+    --border: #D6D0C2;
+    --gold: #F5C542;
+    --gold-ink: #8A5A00;
+    --obsidian: #161B26;
+    --obsidian-line: #283145;
+    --dark-ink: #F5F7FA;
     --dark-muted: #A9B4C7;
-    --ok: #166534;
-    --warn: #9A3412;
+    --ok: #15663C;
+    --warn: #9E3314;
     --radius-sm: 8px;
     --radius-md: 12px;
   }}
@@ -85,7 +86,7 @@ def _render_html() -> str:
   button, input, select, textarea {{ font: inherit; }}
   a {{ color: var(--ink); }}
   :focus-visible {{
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--gold);
     outline-offset: 2px;
   }}
   .container {{
@@ -94,66 +95,67 @@ def _render_html() -> str:
     padding: 0 24px;
   }}
   header {{
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    background: var(--obsidian);
+    color: var(--dark-ink);
+    border-bottom: 4px solid var(--gold);
   }}
   .header-inner {{
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    min-height: 64px;
+    min-height: 68px;
   }}
   .brand {{
     display: inline-flex;
     align-items: center;
     gap: 12px;
     text-decoration: none;
+    color: var(--dark-ink);
     font-weight: 700;
     font-size: 20px;
     letter-spacing: -0.01em;
     min-height: 44px;
+    white-space: nowrap;
   }}
   nav {{
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 20px;
   }}
   .nav-tab {{
     background: transparent;
     border: 0;
     border-bottom: 2px solid transparent;
-    color: var(--muted);
+    color: var(--dark-muted);
     cursor: pointer;
     min-height: 44px;
     padding: 8px 4px;
     font-weight: 600;
+    white-space: nowrap;
   }}
   .nav-tab[aria-selected="true"] {{
-    color: var(--ink);
-    border-bottom-color: var(--ink);
+    color: var(--gold);
+    border-bottom-color: var(--gold);
   }}
   .hero {{
     padding: 40px 0 32px;
   }}
   .hero-grid {{
     display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     gap: 32px;
     align-items: start;
   }}
   .hero-grid > * {{ min-width: 0; }}
-  @media (max-width: 860px) {{
-    .hero-grid {{ grid-template-columns: minmax(0, 1fr); }}
-  }}
   h1 {{
     margin: 0 0 12px;
     font-size: clamp(32px, 4vw, 48px);
-    line-height: 1.1;
-    letter-spacing: -0.02em;
+    line-height: 1.08;
+    letter-spacing: -0.025em;
   }}
   h2 {{
-    margin: 0 0 16px;
+    margin: 0 0 12px;
     font-size: 24px;
     line-height: 1.25;
   }}
@@ -206,7 +208,7 @@ def _render_html() -> str:
   .facts {{
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    gap: 20px;
     margin: 0;
   }}
   .fact-label {{
@@ -218,12 +220,17 @@ def _render_html() -> str:
     font-size: 20px;
     font-weight: 700;
     margin: 0;
-    word-break: break-word;
+    overflow-wrap: anywhere;
   }}
   .panel {{
     padding: 0 0 48px;
   }}
   .panel[hidden] {{ display: none; }}
+  .subnote {{
+    margin: 0 0 20px;
+    color: var(--muted);
+    font-size: 14px;
+  }}
   table {{
     width: 100%;
     border-collapse: collapse;
@@ -240,7 +247,7 @@ def _render_html() -> str:
     font-weight: 600;
   }}
   .tier-open {{ color: var(--ok); font-weight: 700; }}
-  .tier-covered {{ color: var(--accent); font-weight: 700; }}
+  .tier-covered {{ color: var(--gold-ink); font-weight: 700; }}
   .tier-blocked {{ color: var(--warn); font-weight: 700; }}
   .form-grid {{
     display: grid;
@@ -269,8 +276,14 @@ def _render_html() -> str:
     border-top: 1px solid var(--border);
     margin: 24px 0;
   }}
+  .uri-out {{
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    margin: 0 0 12px;
+  }}
   .dark-band {{
-    background: var(--dark-band);
+    background: var(--obsidian);
     color: var(--dark-ink);
     padding: 0;
   }}
@@ -279,7 +292,7 @@ def _render_html() -> str:
   }}
   .dark-band p {{
     color: var(--dark-muted);
-    max-width: 65ch;
+    max-width: 68ch;
   }}
   .arch-grid {{
     display: grid;
@@ -290,7 +303,7 @@ def _render_html() -> str:
   .arch-item h3 {{
     margin: 0 0 8px;
     font-size: 18px;
-    color: var(--accent-bg);
+    color: var(--gold);
   }}
   .arch-item p {{
     margin: 0;
@@ -299,7 +312,7 @@ def _render_html() -> str:
   .donate-row {{
     margin-top: 32px;
     padding-top: 24px;
-    border-top: 1px solid #263044;
+    border-top: 1px solid var(--obsidian-line);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -309,7 +322,7 @@ def _render_html() -> str:
   .donate-addr {{
     color: var(--dark-ink);
     font-weight: 600;
-    word-break: break-all;
+    overflow-wrap: anywhere;
   }}
   .btn-dark-outline {{
     display: inline-flex;
@@ -325,17 +338,27 @@ def _render_html() -> str:
     cursor: pointer;
     text-decoration: none;
   }}
+  .legal-note {{
+    margin: 24px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--obsidian-line);
+    font-size: 13px;
+    color: var(--dark-muted);
+  }}
   .empty {{
     color: var(--muted);
     margin: 0;
   }}
+  @media (max-width: 860px) {{
+    .hero-grid {{ grid-template-columns: minmax(0, 1fr); }}
+  }}
   @media (max-width: 640px) {{
     .container {{ padding: 0 16px; }}
     .header-inner {{ gap: 8px; }}
-    .brand {{ font-size: 16px; gap: 8px; white-space: nowrap; }}
-    .brand svg {{ width: 28px; height: 28px; flex-shrink: 0; }}
+    .brand {{ font-size: 15px; gap: 8px; }}
+    .brand svg {{ width: 26px; height: 26px; flex-shrink: 0; }}
     nav {{ gap: 8px; }}
-    .nav-tab {{ font-size: 14px; padding: 8px 2px; white-space: nowrap; }}
+    .nav-tab {{ font-size: 13px; padding: 8px 2px; }}
     .facts {{ grid-template-columns: minmax(0, 1fr); }}
     .hero-actions .btn-primary,
     .hero-actions .btn-secondary {{ width: 100%; }}
@@ -353,9 +376,10 @@ def _render_html() -> str:
       {INLINE_LOGO_SVG}
       <span>Hiding Face</span>
     </a>
-    <nav role="tablist" aria-label="Console sections">
-      <button class="nav-tab" role="tab" id="tab-models" aria-selected="true" aria-controls="panel-models">Models</button>
-      <button class="nav-tab" role="tab" id="tab-policy" aria-selected="false" aria-controls="panel-policy">Policy check</button>
+    <nav role="tablist" aria-label="Workbench sections">
+      <button class="nav-tab" role="tab" id="tab-models" aria-selected="true" aria-controls="panel-models">Node</button>
+      <button class="nav-tab" role="tab" id="tab-policy" aria-selected="false" aria-controls="panel-policy">Policy</button>
+      <button class="nav-tab" role="tab" id="tab-quote" aria-selected="false" aria-controls="panel-quote">402 Quote</button>
       <button class="nav-tab" role="tab" id="tab-ledger" aria-selected="false" aria-controls="panel-ledger">Receipts</button>
     </nav>
   </div>
@@ -365,11 +389,11 @@ def _render_html() -> str:
   <section class="hero">
     <div class="container hero-grid">
       <div>
-        <h1>Private P2P weights. Lawful compliance.</h1>
-        <p class="lead">Hiding Face verifies every model chunk by SHA-256 Merkle root and gates regulated transfers with zero-PII Ed25519 attestations. Peers never see your name, email, or ID.</p>
+        <h1>Local-first P2P protocol. Zero hosted models.</h1>
+        <p class="lead">Hiding Face is self-hosted open-source software running strictly on your machine. Verify Merkle artifacts, classify against adaptive TRACE rulepacks, and settle peer inference directly via EIP-681 crypto with zero PII.</p>
         <div class="hero-actions">
-          <button class="btn-primary" id="btn-open-policy" type="button">Evaluate a model</button>
-          <button class="btn-secondary" id="btn-refresh" type="button">Refresh node state</button>
+          <button class="btn-primary" id="btn-open-policy" type="button">Test policy rulepack</button>
+          <button class="btn-secondary" id="btn-open-quote" type="button">Build 402 wallet quote</button>
         </div>
       </div>
       <div class="card" aria-label="Local node summary">
@@ -379,16 +403,16 @@ def _render_html() -> str:
             <div class="fact-value" id="stat-policy">Loading...</div>
           </div>
           <div>
-            <p class="fact-label">Stored models</p>
+            <p class="fact-label">Local manifests</p>
             <div class="fact-value" id="stat-models">0</div>
           </div>
           <div>
-            <p class="fact-label">Trusted issuers</p>
-            <div class="fact-value" id="stat-issuers">0</div>
+            <p class="fact-label">Hosted centrally</p>
+            <div class="fact-value">0 (software only)</div>
           </div>
           <div>
             <p class="fact-label">Receipt chain</p>
-            <div class="fact-value" id="stat-chain">Verified</div>
+            <div class="fact-value" id="stat-chain">Intact</div>
           </div>
         </div>
       </div>
@@ -398,8 +422,9 @@ def _render_html() -> str:
   <section class="panel" id="panel-models" role="tabpanel" aria-labelledby="tab-models">
     <div class="container">
       <div class="card">
-        <h2>Local verified models</h2>
-        <div id="models-content"><p class="empty">Loading local model store...</p></div>
+        <h2>Operator local store (127.0.0.1 only)</h2>
+        <p class="subnote">Shows only SHA-256 Merkle manifests indexed on this computer. Hiding Face operates no central hub and hosts zero weights.</p>
+        <div id="models-content"><p class="empty">Loading local store...</p></div>
       </div>
     </div>
   </section>
@@ -408,6 +433,7 @@ def _render_html() -> str:
     <div class="container">
       <div class="card">
         <h2>Adaptive TRACE Act policy simulator</h2>
+        <p class="subnote">Test how declarative JSON rulepacks classify any local artifact without transmitting metadata over the network.</p>
         <form id="policy-form">
           <div class="form-grid">
             <div>
@@ -415,8 +441,8 @@ def _render_html() -> str:
               <select id="f-policy" name="policy"></select>
             </div>
             <div>
-              <label for="f-model">Model identifier</label>
-              <input id="f-model" name="model_id" value="local/qwen-community-7b" required>
+              <label for="f-model">Artifact identifier</label>
+              <input id="f-model" name="model_id" value="local/custom-artifact-7b" required>
             </div>
             <div>
               <label for="f-origin">Origin country (ISO-2)</label>
@@ -429,17 +455,17 @@ def _render_html() -> str:
             <div>
               <label for="f-cat">Category tag (optional)</label>
               <select id="f-cat" name="category">
-                <option value="">General local model</option>
+                <option value="">General local artifact</option>
                 <option value="frontier_dual_use">frontier_dual_use</option>
                 <option value="offensive_cyber">offensive_cyber</option>
                 <option value="autonomous_agent">autonomous_agent</option>
               </select>
             </div>
             <div>
-              <label for="f-action">Transfer direction</label>
+              <label for="f-action">Operation direction</label>
               <select id="f-action" name="action">
-                <option value="download">Download</option>
-                <option value="upload">Upload</option>
+                <option value="download">Inbound verification</option>
+                <option value="upload">Outbound indexing</option>
               </select>
             </div>
           </div>
@@ -447,7 +473,54 @@ def _render_html() -> str:
         </form>
         <hr>
         <div id="policy-result" aria-live="polite">
-          <p class="empty">Submit model metadata to classify tier and attestation requirements.</p>
+          <p class="empty">Submit metadata to preview compliance tier and attestation requirement.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-quote" role="tabpanel" aria-labelledby="tab-quote" hidden>
+    <div class="container">
+      <div class="card">
+        <h2>HTTP 402 peer inference quote builder (EIP-681)</h2>
+        <p class="subnote">Generate a direct wallet payment URI compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet. Zero middlemen or custodians.</p>
+        <form id="quote-form">
+          <div class="form-grid">
+            <div>
+              <label for="q-recipient">Provider EVM address</label>
+              <input id="q-recipient" value="{DONATION_EVM_ADDRESS}" required>
+            </div>
+            <div>
+              <label for="q-asset">Settlement asset</label>
+              <select id="q-asset">
+                <option value="USDC">USDC (ERC-20, 6 decimals)</option>
+                <option value="ETH">ETH (native, wei)</option>
+              </select>
+            </div>
+            <div>
+              <label for="q-chain">EVM network</label>
+              <select id="q-chain">
+                <option value="8453">Base (8453)</option>
+                <option value="1">Ethereum Mainnet (1)</option>
+                <option value="42161">Arbitrum One (42161)</option>
+                <option value="10">Optimism (10)</option>
+                <option value="137">Polygon PoS (137)</option>
+              </select>
+            </div>
+            <div>
+              <label for="q-rate">Atomic units per 1k tokens</label>
+              <input id="q-rate" type="number" min="1" value="50000" required>
+            </div>
+            <div>
+              <label for="q-tokens">Requested max tokens</label>
+              <input id="q-tokens" type="number" min="1" max="32768" value="512" required>
+            </div>
+          </div>
+          <button class="btn-secondary" type="submit">Generate EIP-681 URI</button>
+        </form>
+        <hr>
+        <div id="quote-result" aria-live="polite">
+          <p class="empty">Build a quote to preview the exact EIP-681 payment URI and atomic amount.</p>
         </div>
       </div>
     </div>
@@ -466,25 +539,25 @@ def _render_html() -> str:
 
   <section class="dark-band">
     <div class="container dark-inner">
-      <h2>How Hiding Face protects privacy without breaking the law</h2>
-      <p>The proposed TRACE Act (H.R. 11301) targets centralized hosting platforms for covered models. Hiding Face separates regulated identity checks from weight distribution using cryptographic attestations.</p>
+      <h2>Extensible software protocol, zero central infrastructure</h2>
+      <p>Hiding Face publishes open-source Python code only. Operators control their own hardware, policy files, inference backends, and EVM settlement keys.</p>
       <div class="arch-grid">
         <div class="arch-item">
-          <h3>Uncovered local models</h3>
-          <p>Community models below statutory capability thresholds and outside covered jurisdictions move over P2P with zero account, zero KYC, and zero tracking.</p>
+          <h3>Merkle verification</h3>
+          <p>Every chunk is verified against a domain-separated SHA-256 Merkle root and scanned to block pickle code-execution payloads before assembly.</p>
         </div>
         <div class="arch-item">
-          <h3>Blinded covered transfers</h3>
-          <p>Covered models require a short-lived Ed25519 Compliance Attestation Token carrying a fresh salted commitment. Peers verify compliance offline with zero PII.</p>
+          <h3>Blinded attestations</h3>
+          <p>Regulated models require an off-band Ed25519 attestation token with a fresh salted commitment. Peers never see names, emails, or government IDs.</p>
         </div>
         <div class="arch-item">
-          <h3>Adaptive rulepacks</h3>
-          <p>Swap one JSON policy file as Commerce Department rulemaking evolves. Fail-closed verification blocks pickle payloads and poisoned chunks automatically.</p>
+          <h3>Peer crypto settlement</h3>
+          <p>Serve local llama-server, Ollama, or vLLM backends over HTTP 402 with EIP-681 wallet URIs, on-chain JSON-RPC verification, and replay protection.</p>
         </div>
       </div>
       <div class="donate-row" aria-label="Support Hiding Face via crypto">
         <div>
-          <p style="margin: 0 0 4px;">Support open development (ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
+          <p style="margin: 0 0 4px;">Support independent development (ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
           <span class="donate-addr" id="donate-addr">{DONATION_EVM_ADDRESS}</span>
         </div>
         <div class="hero-actions">
@@ -492,6 +565,7 @@ def _render_html() -> str:
           <a class="btn-dark-outline" href="ethereum:{DONATION_EVM_ADDRESS}">Open in wallet</a>
         </div>
       </div>
+      <p class="legal-note">Independent open-source project by Students of Local (MIT License). Hiding Face hosts zero models, collects zero telemetry, and is not affiliated with, endorsed by, or sponsored by Hugging Face, Inc. or any third party.</p>
     </div>
   </section>
 </main>
@@ -501,6 +575,7 @@ const tabs = Array.from(document.querySelectorAll('.nav-tab'));
 const panels = {{
   'tab-models': document.getElementById('panel-models'),
   'tab-policy': document.getElementById('panel-policy'),
+  'tab-quote': document.getElementById('panel-quote'),
   'tab-ledger': document.getElementById('panel-ledger'),
 }};
 
@@ -514,7 +589,7 @@ function activateTab(tabId) {{
 
 tabs.forEach(btn => btn.addEventListener('click', () => activateTab(btn.id)));
 document.getElementById('btn-open-policy').addEventListener('click', () => activateTab('tab-policy'));
-document.getElementById('btn-refresh').addEventListener('click', loadOverview);
+document.getElementById('btn-open-quote').addEventListener('click', () => activateTab('tab-quote'));
 document.getElementById('btn-copy-donate').addEventListener('click', async () => {{
   const btn = document.getElementById('btn-copy-donate');
   const addr = document.getElementById('donate-addr').textContent.trim();
@@ -537,7 +612,6 @@ async function loadOverview() {{
 
   document.getElementById('stat-policy').textContent = data.active_policy.policy_id;
   document.getElementById('stat-models').textContent = String(data.models.length);
-  document.getElementById('stat-issuers').textContent = String(data.trusted_issuers.length);
   document.getElementById('stat-chain').textContent = data.receipt_chain.valid ? 'Intact' : 'Tampered';
 
   const sel = document.getElementById('f-policy');
@@ -553,24 +627,24 @@ async function loadOverview() {{
 
   const mBox = document.getElementById('models-content');
   if (data.models.length === 0) {{
-    mBox.innerHTML = '<p class="empty">No models packed in this local store yet. Run <code>hidingface publish ./model.gguf --id local/demo --origin US --params 7</code>.</p>';
+    mBox.innerHTML = '<p class="empty">No local manifests indexed on this machine yet. Index a local safe file with <code>hidingface publish ./artifact.gguf --id local/demo --origin US --params 7</code>.</p>';
   }} else {{
     const rows = data.models.map(m => `
       <tr>
         <td><strong>${{esc(m.model_id)}}</strong><br><small>${{esc(m.version)}} · ${{esc(m.origin_country)}}</small></td>
         <td><span class="tier-${{esc(m.tier)}}">${{esc(m.tier.toUpperCase())}}</span></td>
-        <td>${{m.attestation_required ? 'Attestation required' : 'Anonymous P2P'}}</td>
+        <td>${{m.attestation_required ? 'Blinded CAT required' : 'Open local verification'}}</td>
         <td>${{esc(m.total_chunks)}} chunks · ${{esc(m.total_bytes)}} B</td>
         <td><code>${{esc(m.merkle_root.slice(0, 16))}}...</code></td>
       </tr>
     `).join('');
-    mBox.innerHTML = `<table><thead><tr><th>Model</th><th>Tier</th><th>Gate</th><th>Size</th><th>Merkle root</th></tr></thead><tbody>${{rows}}</tbody></table>`;
+    mBox.innerHTML = `<table><thead><tr><th>Local artifact</th><th>Policy tier</th><th>Gate</th><th>Chunks</th><th>Merkle root</th></tr></thead><tbody>${{rows}}</tbody></table>`;
   }}
 
   document.getElementById('chain-summary').textContent = data.receipt_chain.message;
   const lBox = document.getElementById('ledger-content');
   if (data.receipts.length === 0) {{
-    lBox.innerHTML = '<p class="empty">No compliance receipts recorded yet. Open-tier transfers require zero receipts.</p>';
+    lBox.innerHTML = '<p class="empty">No compliance receipts recorded yet. Open-tier operations write zero receipts.</p>';
   }} else {{
     const rows = data.receipts.map(r => `
       <tr>
@@ -581,7 +655,7 @@ async function loadOverview() {{
         <td><code>${{r.subject_commitment ? esc(r.subject_commitment.slice(0, 16)) + '...' : 'none (zero PII)'}}</code></td>
       </tr>
     `).join('');
-    lBox.innerHTML = `<table><thead><tr><th>Receipt</th><th>Model</th><th>Action</th><th>Outcome</th><th>Blinded commitment</th></tr></thead><tbody>${{rows}}</tbody></table>`;
+    lBox.innerHTML = `<table><thead><tr><th>Receipt</th><th>Artifact</th><th>Action</th><th>Outcome</th><th>Blinded commitment</th></tr></thead><tbody>${{rows}}</tbody></table>`;
   }}
 }}
 
@@ -613,6 +687,35 @@ document.getElementById('policy-form').addEventListener('submit', async (ev) => 
   `;
 }});
 
+document.getElementById('quote-form').addEventListener('submit', async (ev) => {{
+  ev.preventDefault();
+  const payload = {{
+    recipient_address: document.getElementById('q-recipient').value.trim(),
+    asset: document.getElementById('q-asset').value,
+    chain_id: parseInt(document.getElementById('q-chain').value, 10),
+    price_per_1k_tokens_atomic: parseInt(document.getElementById('q-rate').value, 10),
+    max_tokens: parseInt(document.getElementById('q-tokens').value, 10),
+  }};
+  const res = await fetch('/api/quote-preview', {{
+    method: 'POST',
+    headers: {{ 'Content-Type': 'application/json' }},
+    body: JSON.stringify(payload),
+  }});
+  const out = await res.json();
+  const el = document.getElementById('quote-result');
+  if (!res.ok) {{
+    el.innerHTML = `<p class="tier-blocked">${{esc(out.error || 'Quote failed')}}</p>`;
+    return;
+  }}
+  el.innerHTML = `
+    <p><strong>Amount:</strong> ${{esc(out.amount_atomic)}} atomic ${{esc(out.asset)}} on chain ${{esc(out.chain_id)}}</p>
+    <p class="uri-out"><code>${{esc(out.eip681_uri)}}</code></p>
+    <div class="hero-actions">
+      <a class="btn-secondary" href="${{esc(out.eip681_uri)}}">Open EIP-681 in wallet</a>
+    </div>
+  `;
+}});
+
 loadOverview();
 </script>
 </body>
@@ -621,7 +724,7 @@ loadOverview();
 
 
 class LocalConsoleServer:
-    """Thread-safe local HTTP server for the Hiding Face dashboard (127.0.0.1 only)."""
+    """Thread-safe local HTTP server for the Hiding Face workbench (127.0.0.1 only)."""
 
     def __init__(
         self,
@@ -689,6 +792,7 @@ class LocalConsoleServer:
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header(
                     "Content-Security-Policy",
                     "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:",
@@ -713,7 +817,7 @@ class LocalConsoleServer:
 
             def do_POST(self) -> None:
                 path = self.path.split("?", 1)[0]
-                if path != "/api/evaluate":
+                if path not in ("/api/evaluate", "/api/quote-preview"):
                     self._write(HTTPStatus.NOT_FOUND, b'{"error":"NOT_FOUND"}', "application/json")
                     return
                 try:
@@ -721,20 +825,51 @@ class LocalConsoleServer:
                     if length <= 0 or length > 16384:
                         raise ValueError("Request body must be between 1 and 16384 bytes.")
                     data = json.loads(self.rfile.read(length).decode("utf-8"))
-                    pol = load_policy(str(data.get("policy", console.policy_name)))
-                    meta = ModelMetadata(
-                        model_id=str(data.get("model_id", "local/model")),
-                        version="1.0.0",
-                        license="Apache-2.0",
-                        origin_country=str(data.get("origin_country", "")),
-                        parameters_billions=float(data["parameters_billions"])
-                        if data.get("parameters_billions") is not None
-                        else None,
-                        categories=tuple(str(c) for c in data.get("categories", [])),
+
+                    if path == "/api/evaluate":
+                        pol = load_policy(str(data.get("policy", console.policy_name)))
+                        meta = ModelMetadata(
+                            model_id=str(data.get("model_id", "local/artifact")),
+                            version="1.0.0",
+                            license="Apache-2.0",
+                            origin_country=str(data.get("origin_country", "")),
+                            parameters_billions=float(data["parameters_billions"])
+                            if data.get("parameters_billions") is not None
+                            else None,
+                            categories=tuple(str(c) for c in data.get("categories", [])),
+                        )
+                        action = TransferAction(str(data.get("action", "download")))
+                        decision = evaluate_metadata(meta, pol, action=action)
+                        body = json.dumps(decision.to_dict(), sort_keys=True).encode("utf-8")
+                        self._write(HTTPStatus.OK, body, "application/json")
+                        return
+
+                    sched = PricingSchedule(
+                        recipient_address=str(data["recipient_address"]),
+                        asset=str(data.get("asset", "USDC")),
+                        chain_id=int(data.get("chain_id", 8453)),
+                        price_per_1k_tokens_atomic=int(data.get("price_per_1k_tokens_atomic", 50_000)),
                     )
-                    action = TransferAction(str(data.get("action", "download")))
-                    decision = evaluate_metadata(meta, pol, action=action)
-                    body = json.dumps(decision.to_dict(), sort_keys=True).encode("utf-8")
+                    max_tok = int(data.get("max_tokens", 512))
+                    amount = sched.quote_amount_atomic(max_tok)
+                    contract = sched.resolved_token_contract
+                    if sched.asset.upper() == "ETH" or not contract:
+                        uri = f"ethereum:{sched.recipient_address}@{sched.chain_id}?value={amount}"
+                    else:
+                        uri = (
+                            f"ethereum:{contract}@{sched.chain_id}/transfer"
+                            f"?address={sched.recipient_address}&uint256={amount}"
+                        )
+                    body = json.dumps(
+                        {
+                            "asset": sched.asset.upper(),
+                            "chain_id": sched.chain_id,
+                            "amount_atomic": amount,
+                            "token_contract": contract or DEFAULT_USDC_CONTRACTS.get(sched.chain_id, ""),
+                            "eip681_uri": uri,
+                        },
+                        sort_keys=True,
+                    ).encode("utf-8")
                     self._write(HTTPStatus.OK, body, "application/json")
                 except Exception as exc:
                     body = json.dumps({"error": str(exc)}).encode("utf-8")

@@ -12,7 +12,7 @@ Hiding Face lets peers serve local model inference directly to each other and se
    - `eip681_uri`: Standard EIP-681 payment URI ready for **Rainbow Wallet**, MetaMask, Coinbase Wallet, Rabby, or any EVM wallet:
      - ETH: `ethereum:<recipient>@<chain_id>?value=<amount_wei>`
      - USDC: `ethereum:<usdc_contract>@<chain_id>/transfer?address=<recipient>&uint256=<amount_atomic>`
-3. **Direct wallet settlement:** The caller pays the provider's address directly from their wallet (for example Rainbow Wallet) or signs an off-chain Ed25519 channel voucher, then retries `POST /v1/inference/completions` with `X-HF-Payment-Proof`.
+3. **Direct wallet settlement:** The caller pays the provider's address directly from their wallet (for example Rainbow Wallet) or signs an off-chain Ed25519 channel voucher, then retries `POST /v1/inference/completions` with `X-HidingFace-Payment-Proof`.
 4. **Fail-closed verification and replay defense:**
    - `EvmJsonRpcVerifier` verifies the transaction on-chain via standard JSON-RPC (`eth_getTransactionReceipt`, `eth_getTransactionByHash`, `eth_blockNumber`), checking `status == 0x1`, confirmation depth, recipient address, ERC-20 `Transfer` logs for USDC, and exact amount.
    - `SpentPaymentStore` records every redeemed `tx_hash` and `voucher_id` in an append-only ledger so no payment can ever be replayed.
@@ -38,10 +38,10 @@ hidingface provide \
 
 ```sh
 # 1. Fetch a signed quote and EIP-681 URI (works directly with Rainbow Wallet)
-hidingface quote community/llama-7b --provider http://127.0.0.1:7755 --out invoice.json
+hidingface quote local/my-model-7b --provider http://127.0.0.1:7755 --out invoice.json
 
 # 2. Pay the EIP-681 URI in Rainbow Wallet (or any EVM wallet) and pass the tx hash
-hidingface infer community/llama-7b \
+hidingface infer local/my-model-7b \
   --provider http://127.0.0.1:7755 \
   --prompt "Summarize Merkle verification." \
   --invoice invoice.json \

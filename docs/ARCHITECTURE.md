@@ -53,7 +53,7 @@ by `prev_hash -> entry_hash`. No personal data enters the ledger.
 
 - `SwarmNode` serves `/v1/health`, `/v1/peers`, `/v1/models`,
   `/v1/manifests/{ref}`, and `/v1/chunks/{merkle_root}/{chunk_sha256}`.
-- Chunk requests for `covered` models without a valid `X-HF-Attestation`
+- Chunk requests for `covered` models without a valid `X-HidingFace-Attestation`
   header receive HTTP `403` and zero weight bytes.
 - `SwarmClient` expands seed peers via Peer Exchange (`/v1/peers`),
   fetches chunks in parallel across peers, verifies every chunk hash on

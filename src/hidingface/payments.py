@@ -16,6 +16,7 @@ import base64
 import json
 import re
 import secrets
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from hidingface.crypto import KeyPair, canonical_json_bytes, sign_payload, verify_payload
-from hidingface.security import SecurityError
+from hidingface.security import SecurityError, validate_peer_url
 
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
 TX_HASH_RE = re.compile(r"^0x[a-fA-F0-9]{64}$")
@@ -353,11 +354,12 @@ def decode_payment_header(header_value: str) -> CryptoPaymentProof:
 
 
 class SpentPaymentStore:
-    """Append-only replay protection preventing double-spending of tx hashes or vouchers."""
+    """Thread-safe append-only replay protection preventing double-spending of tx hashes or vouchers."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
         self._seen: set[str] = set()
         if self.path.is_file():
             for line in self.path.read_text(encoding="utf-8").splitlines():
@@ -366,15 +368,17 @@ class SpentPaymentStore:
                     self._seen.add(json.loads(line)["replay_key"])
 
     def is_spent(self, replay_key: str) -> bool:
-        return replay_key in self._seen
+        with self._lock:
+            return replay_key in self._seen
 
     def mark_spent(self, replay_key: str, invoice_id: str) -> None:
-        if replay_key in self._seen:
-            raise PaymentError(f"Payment '{replay_key}' has already been redeemed (replay rejected).")
-        self._seen.add(replay_key)
-        entry = {"replay_key": replay_key, "invoice_id": invoice_id, "redeemed_at": int(time.time())}
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, sort_keys=True) + "\n")
+        with self._lock:
+            if replay_key in self._seen:
+                raise PaymentError(f"Payment '{replay_key}' has already been redeemed (replay rejected).")
+            self._seen.add(replay_key)
+            entry = {"replay_key": replay_key, "invoice_id": invoice_id, "redeemed_at": int(time.time())}
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, sort_keys=True) + "\n")
 
 
 class PaymentVerifier(Protocol):
@@ -418,7 +422,7 @@ class EvmJsonRpcVerifier:
         min_confirmations: int = 1,
         timeout: float = 10.0,
     ) -> None:
-        self.rpc_url = rpc_url.strip()
+        self.rpc_url = validate_peer_url(rpc_url)
         self.min_confirmations = max(0, int(min_confirmations))
         self.timeout = timeout
 

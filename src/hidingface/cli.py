@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import sys
+import threading
 from pathlib import Path
 
 from hidingface.attestation import (
@@ -423,8 +424,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     url = server.start()
     print(f"Hiding Face local console running at {url} (Ctrl+C to stop)", flush=True)
     try:
-        threading_stop = asyncio.new_event_loop()
-        threading_stop.run_forever()
+        threading.Event().wait()
     except KeyboardInterrupt:
         pass
     finally:

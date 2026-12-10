@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Programmatic studio-grade brand generator and verifier for Hiding Face.
 
-Ultra-clean, uncluttered flat-vector parody mark on a 256x256 integer grid:
-sunny yellow face with smooth tangerine contour, wide cheerful smile, and
-two plump, minimal rounded hands raised over the eyes -- left hand cleanly
-parted for one calm peeking eye, right hand snugly closed.
+Constructs natural diagonal cartoon hands from rotated local-frame geometry
+studied from Neon visual references:
+- Round sunny yellow face (#FFD21E) with smooth tangerine contour (#ED8700)
+- Soft rosy cheeks + happy charcoal grin (#252936) with coral tongue (#F43F5E)
+- Left hand: cozy diagonal 4-finger + thumb mitten entering from lower-left
+  cheek (~48 deg) covering the left eye
+- Right hand: diagonal 4-finger + thumb mitten entering from lower-right cheek
+  with upper two fingers parted from lower two fingers, opening a clean V-gap
+  around one playful dark peeking eye.
+
 Pure flat vector SVG primitives only: zero filters, zero gradients, zero <text>.
 """
 
@@ -20,12 +26,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAND_DIR = ROOT / "assets" / "brand"
 SCRATCH_DIR = ROOT / ".brand-proof"
 
-# Warm friendly emoji-logo palette
 YELLOW = "#FFD21E"
-TANGERINE = "#F08B00"
-BLUSH = "#FFA21A"
+TANGERINE = "#ED8700"
+BLUSH = "#FFA047"
 INK = "#252936"
-TONGUE = "#F43F5E"
+TONGUE = "#F45263"
 PAPER = "#FFFFFF"
 DARK_BG = "#0E1116"
 SLATE_MUTED = "#A7B2C4"
@@ -45,129 +50,156 @@ FORBIDDEN_PATTERNS = [
 ]
 
 
-def _seg(px: float, py: float, deg: float, r0: float, r1: float) -> str:
+def _tx(ox: float, oy: float, lx: float, ly: float, deg: float, mirror_x: bool = False) -> tuple[int, int]:
+    """Transform local hand coords (lx, ly) by rotation deg around origin (ox, oy)."""
+    if mirror_x:
+        lx = -lx
     rad = math.radians(deg)
-    x1 = round(px + math.sin(rad) * r0)
-    y1 = round(py - math.cos(rad) * r0)
-    x2 = round(px + math.sin(rad) * r1)
-    y2 = round(py - math.cos(rad) * r1)
-    return f"M{x1} {y1}L{x2} {y2}"
+    rx = lx * math.cos(rad) - ly * math.sin(rad)
+    ry = lx * math.sin(rad) + ly * math.cos(rad)
+    return round(ox + rx), round(oy + ry)
 
 
-def _plump_hand(
-    px: float,
-    py: float,
-    fingers: list[tuple[float, float]],
-    palm_rx: int,
-    palm_ry: int,
-    finger_w: int,
-    outline_w: int,
-    creases: list[tuple[float, float, float]],
-) -> str:
-    """Build one smooth, plush, zero-clutter mitten hand with zero waist pinch."""
-    d = " ".join(_seg(px, py, deg, 0, length) for deg, length in fingers)
-    parts = [
-        # Outer tangerine silhouette
-        f'<ellipse cx="{round(px)}" cy="{round(py)}" rx="{palm_rx + outline_w}" ry="{palm_ry + outline_w}" fill="{TANGERINE}"/>',
-        f'<path d="{d}" fill="none" stroke="{TANGERINE}" stroke-width="{finger_w + 2 * outline_w}" stroke-linecap="round"/>',
-        # Plush sunny yellow interior
-        f'<ellipse cx="{round(px)}" cy="{round(py)}" rx="{palm_rx}" ry="{palm_ry}" fill="{YELLOW}"/>',
-        f'<path d="{d}" fill="none" stroke="{YELLOW}" stroke-width="{finger_w}" stroke-linecap="round"/>',
+def _line(p1: tuple[int, int], p2: tuple[int, int]) -> str:
+    return f"M{p1[0]} {p1[1]}L{p2[0]} {p2[1]}"
+
+
+def _closed_hand_geometry(ox: float, oy: float, deg: float, mirror_x: bool = False) -> tuple[str, str, str]:
+    palm_pts = [
+        _tx(ox, oy, -21, -8, deg, mirror_x),
+        _tx(ox, oy, 21, -8, deg, mirror_x),
+        _tx(ox, oy, 18, 22, deg, mirror_x),
+        _tx(ox, oy, -18, 22, deg, mirror_x),
     ]
-    if creases:
-        cd = " ".join(_seg(px, py, deg, r0, r1) for deg, r0, r1 in creases)
-        parts.append(f'<path d="{cd}" fill="none" stroke="{TANGERINE}" stroke-width="7" stroke-linecap="round"/>')
-    return "".join(parts)
+    palm_d = f"M{palm_pts[0][0]} {palm_pts[0][1]}L{palm_pts[1][0]} {palm_pts[1][1]}L{palm_pts[2][0]} {palm_pts[2][1]}L{palm_pts[3][0]} {palm_pts[3][1]}Z"
+    segs = [
+        (_tx(ox, oy, -22, 10, deg, mirror_x), _tx(ox, oy, -38, -22, deg, mirror_x)),
+        (_tx(ox, oy, -21, 6, deg, mirror_x), _tx(ox, oy, -21, -50, deg, mirror_x)),
+        (_tx(ox, oy, -7, 6, deg, mirror_x), _tx(ox, oy, -7, -56, deg, mirror_x)),
+        (_tx(ox, oy, 7, 6, deg, mirror_x), _tx(ox, oy, 7, -53, deg, mirror_x)),
+        (_tx(ox, oy, 21, 6, deg, mirror_x), _tx(ox, oy, 21, -43, deg, mirror_x)),
+    ]
+    creases = [
+        (_tx(ox, oy, -14, -6, deg, mirror_x), _tx(ox, oy, -14, -46, deg, mirror_x)),
+        (_tx(ox, oy, 0, -6, deg, mirror_x), _tx(ox, oy, 0, -50, deg, mirror_x)),
+        (_tx(ox, oy, 14, -6, deg, mirror_x), _tx(ox, oy, 14, -42, deg, mirror_x)),
+    ]
+    return palm_d, " ".join(_line(a, b) for a, b in segs), " ".join(_line(a, b) for a, b in creases)
+
+
+def _peeking_hand_geometry(ox: float, oy: float, deg: float, mirror_x: bool = True) -> tuple[str, str, str]:
+    palm_pts = [
+        _tx(ox, oy, -19, -4, deg, mirror_x),
+        _tx(ox, oy, 19, -2, deg, mirror_x),
+        _tx(ox, oy, 17, 22, deg, mirror_x),
+        _tx(ox, oy, -17, 22, deg, mirror_x),
+    ]
+    palm_d = f"M{palm_pts[0][0]} {palm_pts[0][1]}L{palm_pts[1][0]} {palm_pts[1][1]}L{palm_pts[2][0]} {palm_pts[2][1]}L{palm_pts[3][0]} {palm_pts[3][1]}Z"
+    segs = [
+        (_tx(ox, oy, -21, 10, deg, mirror_x), _tx(ox, oy, -38, -20, deg, mirror_x)),
+        (_tx(ox, oy, -20, 4, deg, mirror_x), _tx(ox, oy, -23, -51, deg, mirror_x)),
+        (_tx(ox, oy, -7, 2, deg, mirror_x), _tx(ox, oy, -10, -56, deg, mirror_x)),
+        (_tx(ox, oy, 6, 4, deg, mirror_x), _tx(ox, oy, 38, -36, deg, mirror_x)),
+        (_tx(ox, oy, 16, 12, deg, mirror_x), _tx(ox, oy, 46, -24, deg, mirror_x)),
+    ]
+    creases = [
+        (_tx(ox, oy, -14, -8, deg, mirror_x), _tx(ox, oy, -16, -47, deg, mirror_x)),
+        (_tx(ox, oy, 15, 2, deg, mirror_x), _tx(ox, oy, 41, -29, deg, mirror_x)),
+    ]
+    return palm_d, " ".join(_line(a, b) for a, b in segs), " ".join(_line(a, b) for a, b in creases)
 
 
 def build_primary_svg() -> str:
-    """Clean, uncluttered studio mark on a 256x256 integer grid."""
-    # Left hand (viewer's left): 3 plump fingers with a clean open V-window framing the peeking eye at (89, 78)
-    left_hand = _plump_hand(
-        px=70,
-        py=142,
-        fingers=[(-32.0, 56.0), (-12.0, 62.0), (40.0, 58.0)],
-        palm_rx=31,
-        palm_ry=25,
-        finger_w=22,
-        outline_w=8,
-        creases=[(-22.0, 18.0, 44.0)],
-    )
-    # Right hand (viewer's right): 3 plump fingers snugly covering the right eye
-    right_hand = _plump_hand(
-        px=186,
-        py=142,
-        fingers=[(-24.0, 60.0), (0.0, 64.0), (24.0, 56.0)],
-        palm_rx=31,
-        palm_ry=25,
-        finger_w=22,
-        outline_w=8,
-        creases=[(-12.0, 18.0, 46.0), (12.0, 18.0, 44.0)],
-    )
+    """Studio-grade flat-vector parody mark on a 256x256 integer grid (< 2 KB)."""
+    lp, lf, lc = _closed_hand_geometry(ox=60, oy=148, deg=46.0, mirror_x=False)
+    rp, rf, rc = _peeking_hand_geometry(ox=196, oy=148, deg=-46.0, mirror_x=True)
+    palms = f"{lp} {rp}"
+    fingers = f"{lf} {rf}"
+    creases = f"{lc} {rc}"
 
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
         'width="256" height="256" role="img" '
-        'aria-label="Hiding Face logo: smiling yellow face hiding behind two plump hands with one peeking eye">'
-        # Clean sunny yellow face with rich tangerine contour
-        f'<circle cx="128" cy="128" r="98" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="16"/>'
-        # Soft rosy blush dots cleanly below palms
-        f'<circle cx="64" cy="178" r="11" fill="{BLUSH}"/>'
-        f'<circle cx="192" cy="178" r="11" fill="{BLUSH}"/>'
-        # Wide cheerful smile + coral tongue with generous breathing room below hands
-        f'<path fill="{INK}" d="M88 174C105 184 151 184 168 174C165 203 149 216 128 216C107 216 91 203 88 174Z"/>'
-        f'<path fill="{TONGUE}" d="M109 205C115 194 123 194 128 200C133 194 141 194 147 205C139 213 117 213 109 205Z"/>'
-        # Adorable peeking eye centered cleanly inside the open V-window of the left hand
-        f'<circle cx="90" cy="82" r="13" fill="{INK}"/>'
-        f'<circle cx="94" cy="77" r="4.5" fill="{PAPER}"/>'
-        # Two plump, uncluttered raised hands
-        f"{left_hand}"
-        f"{right_hand}"
+        'aria-label="Hiding Face logo: smiling yellow face hiding behind two diagonal hands with one eye peeking through parted fingers">'
+        f'<circle cx="128" cy="128" r="96" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="14"/>'
+        f'<ellipse cx="74" cy="176" rx="14" ry="10" fill="{BLUSH}"/>'
+        f'<ellipse cx="182" cy="176" rx="14" ry="10" fill="{BLUSH}"/>'
+        f'<path fill="{INK}" d="M92 174C107 182 149 182 164 174C161 200 147 212 128 212C109 212 95 200 92 174Z"/>'
+        f'<path fill="{TONGUE}" d="M111 202C116 193 123 193 128 197C133 193 140 193 145 202C138 209 118 209 111 202Z"/>'
+        f'<ellipse cx="152" cy="112" rx="11" ry="13" fill="{INK}"/>'
+        f'<circle cx="148" cy="107" r="4" fill="{PAPER}"/>'
+        # Unified tangerine silhouette + sunny yellow fill + parallel finger creases
+        f'<path d="{palms}" fill="{TANGERINE}" stroke="{TANGERINE}" stroke-width="27" stroke-linejoin="round"/>'
+        f'<path d="{fingers}" fill="none" stroke="{TANGERINE}" stroke-width="27" stroke-linecap="round"/>'
+        f'<path d="{palms}" fill="{YELLOW}" stroke="{YELLOW}" stroke-width="15" stroke-linejoin="round"/>'
+        f'<path d="{fingers}" fill="none" stroke="{YELLOW}" stroke-width="15" stroke-linecap="round"/>'
+        f'<path d="{creases}" fill="none" stroke="{TANGERINE}" stroke-width="5" stroke-linecap="round"/>'
         "</svg>"
     )
 
 
 def build_mono_svg() -> str:
-    """Single-ink currentColor mark with clean negative-space separation."""
-    left_d = " ".join(_seg(70, 142, deg, 0, length) for deg, length in [(-32.0, 56.0), (-12.0, 62.0), (40.0, 58.0)])
-    right_d = " ".join(_seg(186, 142, deg, 0, length) for deg, length in [(-24.0, 60.0), (0.0, 64.0), (24.0, 56.0)])
+    """Single-ink currentColor mark (< 1 KB) preserving the diagonal peeking-hand silhouette."""
+    def _hand_d(ox: float, oy: float, deg: float, mirror_x: bool, peek: bool) -> str:
+        pts = [
+            _tx(ox, oy, -19, -4, deg, mirror_x),
+            _tx(ox, oy, 19, -4, deg, mirror_x),
+            _tx(ox, oy, 17, 22, deg, mirror_x),
+            _tx(ox, oy, -17, 22, deg, mirror_x),
+        ]
+        palm = f"M{pts[0][0]} {pts[0][1]}L{pts[1][0]} {pts[1][1]}L{pts[2][0]} {pts[2][1]}L{pts[3][0]} {pts[3][1]}Z"
+        if not peek:
+            segs = [
+                (_tx(ox, oy, -21, 10, deg, mirror_x), _tx(ox, oy, -37, -20, deg, mirror_x)),
+                (_tx(ox, oy, -20, 4, deg, mirror_x), _tx(ox, oy, -20, -49, deg, mirror_x)),
+                (_tx(ox, oy, -6, 4, deg, mirror_x), _tx(ox, oy, -6, -55, deg, mirror_x)),
+                (_tx(ox, oy, 8, 4, deg, mirror_x), _tx(ox, oy, 8, -51, deg, mirror_x)),
+                (_tx(ox, oy, 20, 4, deg, mirror_x), _tx(ox, oy, 20, -42, deg, mirror_x)),
+            ]
+        else:
+            segs = [
+                (_tx(ox, oy, -21, 10, deg, mirror_x), _tx(ox, oy, -37, -20, deg, mirror_x)),
+                (_tx(ox, oy, -20, 4, deg, mirror_x), _tx(ox, oy, -23, -50, deg, mirror_x)),
+                (_tx(ox, oy, -7, 2, deg, mirror_x), _tx(ox, oy, -10, -55, deg, mirror_x)),
+                (_tx(ox, oy, 6, 4, deg, mirror_x), _tx(ox, oy, 38, -36, deg, mirror_x)),
+                (_tx(ox, oy, 16, 12, deg, mirror_x), _tx(ox, oy, 46, -24, deg, mirror_x)),
+            ]
+        return palm, " ".join(_line(a, b) for a, b in segs)
+
+    lp, lf = _hand_d(60, 148, 46.0, False, False)
+    rp, rf = _hand_d(196, 148, -46.0, True, True)
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
-        'width="256" height="256" role="img" '
-        'aria-label="Hiding Face monochrome mark">'
-        '<path fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" '
-        'd="M64 52A98 98 0 0 1 192 52"/>'
-        '<path fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" '
-        'd="M72 208A98 98 0 0 0 184 208"/>'
-        '<path fill="currentColor" d="M90 176C106 185 150 185 166 176C163 201 148 213 128 213C108 213 93 201 90 176Z"/>'
-        '<circle cx="90" cy="82" r="12" fill="currentColor"/>'
-        '<ellipse cx="70" cy="142" rx="31" ry="25" fill="currentColor"/>'
-        f'<path d="{left_d}" fill="none" stroke="currentColor" stroke-width="23" stroke-linecap="round"/>'
-        '<ellipse cx="186" cy="142" rx="31" ry="25" fill="currentColor"/>'
-        f'<path d="{right_d}" fill="none" stroke="currentColor" stroke-width="23" stroke-linecap="round"/>'
+        'width="256" height="256" role="img" aria-label="Hiding Face monochrome mark">'
+        '<path fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round" '
+        'd="M58 64A96 96 0 0 1 198 64 M76 208A96 96 0 0 0 180 208"/>'
+        '<path fill="currentColor" d="M94 176C108 184 148 184 162 176C159 199 146 210 128 210C110 210 97 199 94 176Z"/>'
+        '<ellipse cx="152" cy="112" rx="10" ry="12" fill="currentColor"/>'
+        f'<path d="{lp} {rp}" fill="currentColor" stroke="currentColor" stroke-width="18" stroke-linejoin="round"/>'
+        f'<path d="{lf} {rf}" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round"/>'
         "</svg>"
     )
 
 
 def build_favicon_svg() -> str:
-    """Optically simplified 64x64 mark (< 1 KB) tuned for 16px and 32px tabs."""
-    fingers = " ".join(
-        [_seg(17, 36, deg, 0, l) for deg, l in [(-24.0, 15.0), (38.0, 14.0)]]
-        + [_seg(47, 36, deg, 0, l) for deg, l in [(-20.0, 15.0), (2.0, 16.0), (24.0, 14.0)]]
-    )
+    """Optically simplified 64x64 mark (< 1 KB) tuned for 16px and 32px browser tabs."""
+    def _s(ox: float, oy: float, deg: float, mirror_x: bool, pts: list[tuple[float, float, float, float]]) -> str:
+        return " ".join(
+            _line(_tx(ox, oy, x1, y1, deg, mirror_x), _tx(ox, oy, x2, y2, deg, mirror_x))
+            for x1, y1, x2, y2 in pts
+        )
+
+    lf = _s(15, 37, 46.0, False, [(-5, 2, -9, -5), (-5, 1, -5, -13), (0, 1, 0, -14), (5, 1, 5, -11)])
+    rf = _s(49, 37, -46.0, True, [(-5, 2, -9, -5), (-4, 1, -5, -13), (2, 1, 10, -8)])
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
         'width="64" height="64" role="img" aria-label="Hiding Face icon">'
-        f'<circle cx="32" cy="32" r="27" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="5"/>'
-        f'<path fill="{INK}" d="M22 44C27 47 37 47 42 44C41 52 37 55 32 55C27 55 23 52 22 44Z"/>'
-        f'<circle cx="22.5" cy="20" r="4" fill="{INK}"/>'
-        f'<circle cx="23.8" cy="18.7" r="1.4" fill="{PAPER}"/>'
-        f'<circle cx="17" cy="36" r="8.5" fill="{TANGERINE}"/>'
-        f'<circle cx="47" cy="36" r="8.5" fill="{TANGERINE}"/>'
-        f'<path d="{fingers}" fill="none" stroke="{TANGERINE}" stroke-width="9.5" stroke-linecap="round"/>'
-        f'<circle cx="17" cy="36" r="6" fill="{YELLOW}"/>'
-        f'<circle cx="47" cy="36" r="6" fill="{YELLOW}"/>'
-        f'<path d="{fingers}" fill="none" stroke="{YELLOW}" stroke-width="5.5" stroke-linecap="round"/>'
+        f'<circle cx="32" cy="32" r="25" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="4.5"/>'
+        f'<path fill="{INK}" d="M23 44C27 46 37 46 41 44C40 50 36 53 32 53C28 53 24 50 23 44Z"/>'
+        f'<circle cx="38" cy="28" r="3.5" fill="{INK}"/>'
+        f'<circle cx="36.8" cy="26.8" r="1.2" fill="{PAPER}"/>'
+        f'<path d="{lf} {rf}" fill="none" stroke="{TANGERINE}" stroke-width="9" stroke-linecap="round"/>'
+        f'<path d="{lf} {rf}" fill="none" stroke="{YELLOW}" stroke-width="5" stroke-linecap="round"/>'
         "</svg>"
     )
 
@@ -233,8 +265,8 @@ def load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont | ImageFont.Image
 
 def build_apple_touch_icon(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     canvas = Image.new("RGBA", (180, 180), DARK_BG)
-    mark = render_svg_png(primary_svg, tmp_dir / "apple-mark.png", 152)
-    canvas.alpha_composite(mark, (14, 14))
+    mark = render_svg_png(primary_svg, tmp_dir / "apple-mark.png", 154)
+    canvas.alpha_composite(mark, (13, 13))
     canvas.convert("RGB").save(out_path, format="PNG", optimize=True)
 
 

@@ -37,12 +37,14 @@ from hidingface.attestation import (
     verify_attestation_token,
 )
 from hidingface.catalog import ModelTrustRegistry, auto_group_manifests
+from hidingface.ci_mesh import CIMeshError, CINodePausedError, PrivateCIVerifier
 from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy
 from hidingface.crypto import (
     post_quantum_native_available,
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
+from hidingface.e2ee import EncryptionError, pq_kem_native_available, supported_kem_algorithms
 from hidingface.policy import PolicyRulepack, evaluate_manifest
 from hidingface.reputation import (
     PseudonymLeaderboard,
@@ -244,6 +246,7 @@ class SwarmNode:
         revocations: RevocationList | None = None,
         leaderboard: PseudonymLeaderboard | None = None,
         sentinel: AntiSpySentinel | None = None,
+        ci_verifier: PrivateCIVerifier | None = None,
         enforce_anti_leech: bool = False,
         free_bootstrap_chunks: int = 8,
         min_seeder_trust: int = 5,
@@ -264,6 +267,8 @@ class SwarmNode:
         )
         self.leaderboard = leaderboard or PseudonymLeaderboard(store.state_dir / "leaderboard.json")
         self.sentinel = sentinel or AntiSpySentinel()
+        self.ci_verifier = ci_verifier
+        self._blind_swarm_relay: dict[str, list[dict[str, Any]]] = {}
         self.enforce_anti_leech = enforce_anti_leech
         self.free_bootstrap_chunks = max(0, int(free_bootstrap_chunks))
         self.min_seeder_trust = max(0, int(min_seeder_trust))
@@ -360,9 +365,22 @@ class SwarmNode:
                     k, v = line.split(":", 1)
                     headers[k.strip().lower()] = v.strip()
 
-            if method != "GET":
+            if method not in ("GET", "POST"):
                 await self._send_json(writer, 405, "Method Not Allowed", {"error": "METHOD_NOT_ALLOWED"})
                 return
+
+            req_body = b""
+            if method == "POST":
+                cl_str = headers.get("content-length", "").strip()
+                if not cl_str.isdigit():
+                    await self._send_json(writer, 411, "Length Required", {"error": "LENGTH_REQUIRED"})
+                    return
+                content_len = int(cl_str)
+                if content_len > MAX_HTTP_BODY_BYTES:
+                    await self._send_json(writer, 413, "Payload Too Large", {"error": "PAYLOAD_TOO_LARGE"})
+                    return
+                if content_len > 0:
+                    req_body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
 
             # Ephemeral RAM-only source bucket for anti-spy & anti-leech (raw IP never persisted)
             peername = writer.get_extra_info("peername")
@@ -396,6 +414,83 @@ class SwarmNode:
                 await self._send_json(writer, verdict.status_code, reason_phrase, payload)
                 return
 
+            if method == "POST":
+                if path == "/v1/ci/verify":
+                    if self.ci_verifier is None:
+                        await self._send_json(
+                            writer,
+                            501,
+                            "Not Implemented",
+                            {"error": "CI_VERIFIER_DISABLED", "detail": "This peer is not serving decentralized CI verification."},
+                        )
+                        return
+                    try:
+                        payload = json.loads(req_body.decode("utf-8"))
+                    except Exception:
+                        await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_JSON"})
+                        return
+                    if headers.get("x-hidingface-encrypted") != "1" or not payload.get("encrypted") or "envelope" not in payload:
+                        await self._send_json(
+                            writer,
+                            426,
+                            "Upgrade Required",
+                            {
+                                "error": "ENCRYPTION_REQUIRED",
+                                "detail": "Decentralized CI verification requires Hybrid PQ E2EE (X-HidingFace-Encrypted: 1).",
+                                "kem_public_key_b64": self.ci_verifier.kem_keypair.public_key_b64,
+                                "kem_alg": self.ci_verifier.kem_keypair.kem_alg,
+                            },
+                        )
+                        return
+                    try:
+                        reply = await asyncio.to_thread(self.ci_verifier.process_encrypted_job, payload["envelope"])
+                    except CINodePausedError as exc:
+                        await self._send_json(writer, 503, "Service Unavailable", {"error": "NODE_PAUSED", "detail": str(exc)})
+                        return
+                    except (EncryptionError, CIMeshError, SecurityError, KeyError, ValueError) as exc:
+                        self.sentinel.record_auth_failure(client_source)
+                        await self._send_json(writer, 400, "Bad Request", {"error": "CI_VERIFICATION_REJECTED", "detail": str(exc)})
+                        return
+                    await self._send_json(writer, 200, "OK", reply)
+                    return
+
+                if path == "/v1/swarms/relay":
+                    if len(req_body) > 256 * 1024:
+                        await self._send_json(writer, 413, "Payload Too Large", {"error": "RELAY_PAYLOAD_TOO_LARGE"})
+                        return
+                    try:
+                        msg = json.loads(req_body.decode("utf-8"))
+                    except Exception:
+                        await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_JSON"})
+                        return
+                    required_fields = ("message_id", "swarm_id", "epoch", "sender_id", "kind", "nonce_b64", "ciphertext_b64")
+                    if not isinstance(msg, dict) or not all(k in msg for k in required_fields):
+                        await self._send_json(
+                            writer,
+                            400,
+                            "Bad Request",
+                            {"error": "INVALID_ENCRYPTED_SWARM_MESSAGE", "detail": "Blind relay accepts ciphertext EncryptedSwarmMessage envelopes only."},
+                        )
+                        return
+                    sid = str(msg["swarm_id"]).strip()
+                    if not sid or len(sid) > 64 or "/" in sid or ".." in sid:
+                        await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_SWARM_ID"})
+                        return
+                    bucket = self._blind_swarm_relay.setdefault(sid, [])
+                    bucket.append(msg)
+                    if len(bucket) > 256:
+                        del bucket[:-256]
+                    await self._send_json(
+                        writer,
+                        200,
+                        "OK",
+                        {"relayed": True, "swarm_id": sid, "message_id": str(msg["message_id"]), "blind_ciphertext_only": True},
+                    )
+                    return
+
+                await self._send_json(writer, 404, "Not Found", {"error": "NOT_FOUND"})
+                return
+
             if path == "/v1/health":
                 await self._send_json(
                     writer,
@@ -421,12 +516,26 @@ class SwarmNode:
                         "schema_major": SUPPORTED_SCHEMA_MAJOR,
                         "hash_algorithms": list(supported_hash_algorithms()),
                         "signature_algorithms": list(supported_signature_algorithms()),
+                        "kem_algorithms": list(supported_kem_algorithms()),
                         "post_quantum_native": post_quantum_native_available(),
+                        "pq_kem_native": pq_kem_native_available(),
+                        "private_decentralized_ci": self.ci_verifier is not None,
+                        "p2p_vcs_sync": True,
+                        "blind_swarm_relay": True,
                         "policy_id": self.policy.policy_id,
                         "zero_pii_logging": True,
                         "revocation_enforced": True,
                     },
                 )
+                return
+
+            if path == "/v1/ci/info":
+                if self.ci_verifier is None:
+                    await self._send_json(writer, 200, "OK", {"enabled": False})
+                else:
+                    info = self.ci_verifier.public_info()
+                    info["enabled"] = True
+                    await self._send_json(writer, 200, "OK", info)
                 return
 
             if path == "/v1/peers":
@@ -450,6 +559,7 @@ class SwarmNode:
                 if not vcs.is_initialized():
                     await self._send_json(writer, 200, "OK", {"initialized": False, "head": None})
                 else:
+                    history = vcs.list_commits()
                     await self._send_json(
                         writer,
                         200,
@@ -457,10 +567,60 @@ class SwarmNode:
                         {
                             "initialized": True,
                             "head": vcs.head,
-                            "commits": len(vcs.list_commits()),
+                            "commits": len(history),
+                            "history": history,
                             "governance": vcs.governance.to_dict(),
+                            "genesis_governance": vcs.genesis_governance.to_dict(),
                         },
                     )
+                return
+
+            if path.startswith("/v1/vcs/commits/"):
+                chash = path.removeprefix("/v1/vcs/commits/").strip()
+                try:
+                    chash = validate_digest_hex(chash)
+                except SecurityError as exc:
+                    await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
+                    return
+                vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+                try:
+                    commit = vcs.get_commit(chash)
+                except FileNotFoundError:
+                    self.sentinel.record_not_found_probe(client_source)
+                    await self._send_json(writer, 404, "Not Found", {"error": "COMMIT_NOT_FOUND"})
+                    return
+                await self._send_json(writer, 200, "OK", commit.to_dict())
+                return
+
+            if path.startswith("/v1/vcs/blobs/"):
+                digest = path.removeprefix("/v1/vcs/blobs/").strip()
+                try:
+                    digest = validate_digest_hex(digest)
+                except SecurityError as exc:
+                    await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
+                    return
+                vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+                try:
+                    blob_bytes = vcs.get_blob(digest)
+                except FileNotFoundError:
+                    self.sentinel.record_not_found_probe(client_source)
+                    await self._send_json(writer, 404, "Not Found", {"error": "BLOB_NOT_FOUND"})
+                    return
+                await self._send_response(writer, 200, "OK", blob_bytes, content_type="application/octet-stream")
+                return
+
+            if path.startswith("/v1/swarms/relay/"):
+                sid = path.removeprefix("/v1/swarms/relay/").strip()
+                if not sid or len(sid) > 64 or "/" in sid or ".." in sid:
+                    await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_SWARM_ID"})
+                    return
+                msgs = list(self._blind_swarm_relay.get(sid, []))
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {"swarm_id": sid, "blind_ciphertext_only": True, "messages": msgs},
+                )
                 return
 
             if path == "/v1/compute/offers":

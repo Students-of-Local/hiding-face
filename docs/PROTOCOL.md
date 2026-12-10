@@ -88,6 +88,13 @@ attestation and payment headers cleanly.
 | `GET` | `/v1/models` | `200` catalog with `merkle_root`, `tier`, `attestation_required` |
 | `GET` | `/v1/manifests/{ref}` | `200` signed `.hfm.json` manifest by `merkle_root` or `model_id` |
 | `GET` | `/v1/chunks/{merkle_root}/{chunk_sha256}` | `200` raw chunk bytes (`403` if `covered` without valid non-revoked CAT) |
+| `GET` | `/v1/ci/info` | `200` verifier ID, signing key, and Hybrid PQ KEM public key (`x25519+ml-kem-768`) |
+| `POST` | `/v1/ci/verify` | `200` sealed `EncryptedEnvelope` containing Hybrid PQ `CIAttestation` (`426` on plaintext, `503` when paused) |
+| `GET` | `/v1/vcs/head` | `200` decentralized VCS tip, full commit history, current & genesis governance |
+| `GET` | `/v1/vcs/commits/{commit_hash}` | `200` signed `VcsCommit` JSON with M-of-N maintainer signatures and K-of-M CI attestations |
+| `GET` | `/v1/vcs/blobs/{digest}` | `200` raw content-addressed source blob bytes |
+| `POST` | `/v1/swarms/relay` | `200` zero-knowledge blind relay accepting ciphertext-only `EncryptedSwarmMessage` envelopes |
+| `GET` | `/v1/swarms/relay/{swarm_id}` | `200` ciphertext-only relayed messages for `swarm_id` (relay holds zero group keys) |
 
 ## 5. P2P Inference Endpoints (`InferenceNode`)
 

@@ -68,6 +68,15 @@ from hidingface.ci import (
     UltrafastCIRunReport,
     collect_repo_source_files,
 )
+from hidingface.ci_mesh import (
+    CIMeshError,
+    CINodePausedError,
+    DecentralizedMeshMergeResult,
+    PrivateCIMeshClient,
+    PrivateCIVerifier,
+    RemoteCIVerificationResult,
+    sync_vcs_from_peers,
+)
 from hidingface.compute import (
     ArtifactKind,
     ComputeJob,
@@ -205,10 +214,17 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "__version__",
+    "CIMeshError",
+    "CINodePausedError",
+    "DecentralizedMeshMergeResult",
+    "PrivateCIMeshClient",
+    "PrivateCIVerifier",
+    "RemoteCIVerificationResult",
+    "sync_vcs_from_peers",
     "CLASSICAL_KEM_ALG",
     "EncryptedEnvelope",
     "EncryptedSwarmMessage",

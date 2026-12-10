@@ -20,7 +20,8 @@ from hidingface.attestation import (
     verify_attestation_token,
 )
 from hidingface.catalog import ModelTrustRegistry, auto_group_manifests
-from hidingface.ci import UltrafastCIRunner
+from hidingface.ci import UltrafastCIRunner, collect_repo_source_files
+from hidingface.ci_mesh import PrivateCIMeshClient, PrivateCIVerifier, sync_vcs_from_peers
 from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy, create_compute_offer
 from hidingface.crypto import (
     DEFAULT_HASH_ALG,
@@ -70,7 +71,7 @@ from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore
 from hidingface.swarm import SwarmClient, SwarmNode
 from hidingface.swarms import SwarmCoordinator, SwarmKind
 from hidingface.training import TrainingProvenance, TrainingPublisher
-from hidingface.vcs import HidingFaceVCS
+from hidingface.vcs import GENESIS_PARENT, HidingFaceVCS, build_commit
 from hidingface.types import (
     AssuranceLevel,
     ComplianceAttestationToken,
@@ -337,12 +338,26 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     registry = TrustedIssuerRegistry.load(store.state_dir / "trusted_issuers.json")
     ledger = ReceiptLedger(store.state_dir / "receipts.jsonl")
     revocations = RevocationList.load(store.state_dir / "revocations.json")
+    ci_verifier = None
+    if getattr(args, "enable_ci_verifier", False):
+        ci_key = _load_or_create_keypair(store.state_dir / "ci_verifier_key.json", sig_alg=args.sig_alg)
+        kem_path = store.state_dir / "kem_keypair.json"
+        kem_kp = HybridKemKeyPair.load(kem_path) if kem_path.is_file() else HybridKemKeyPair.generate()
+        if not kem_path.is_file():
+            kem_kp.save(kem_path)
+        ci_verifier = PrivateCIVerifier(
+            verifier_id=args.verifier_id,
+            signing_key=ci_key,
+            kem_keypair=kem_kp,
+            schedule_path=store.state_dir / "schedule.json",
+        )
     node = SwarmNode(
         store=store,
         policy=policy,
         trusted_issuers=registry,
         ledger=ledger,
         revocations=revocations,
+        ci_verifier=ci_verifier,
         enforce_anti_leech=args.anti_leech,
         free_bootstrap_chunks=args.free_bootstrap_chunks,
         known_peers=args.peer,
@@ -628,6 +643,10 @@ def _cmd_vcs(args: argparse.Namespace) -> int:
             )
         )
         return 0
+    if args.vcs_cmd == "sync":
+        res = asyncio.run(sync_vcs_from_peers(vcs, args.peer, proxy_url=args.proxy))
+        print(json.dumps(res, indent=2))
+        return 0
     return 1
 
 
@@ -827,22 +846,113 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
 
 def _cmd_ci(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    runner = UltrafastCIRunner(repo_root=Path(args.repo), cache_dir=store.state_dir / "ci_cas")
-    verifier_key = (
-        _load_or_create_keypair(store.state_dir / "ci_verifier_key.json", sig_alg=args.sig_alg)
-        if args.sign
-        else None
-    )
-    report = runner.run(
-        amorphous_iterations=args.iterations,
-        include_python_tests=not args.no_python,
-        include_rust_tests=not args.no_rust,
-        verifier_id=args.verifier_id if args.sign else "",
-        verifier_key=verifier_key,
-        baseline_tests_count=args.baseline_tests,
-    )
-    print(json.dumps(report.to_dict(), indent=2))
-    return 0 if report.passed else 1
+    if args.ci_cmd == "run":
+        runner = UltrafastCIRunner(repo_root=Path(args.repo), cache_dir=store.state_dir / "ci_cas")
+        verifier_key = (
+            _load_or_create_keypair(store.state_dir / "ci_verifier_key.json", sig_alg=args.sig_alg)
+            if args.sign
+            else None
+        )
+        report = runner.run(
+            amorphous_iterations=args.iterations,
+            include_python_tests=not args.no_python,
+            include_rust_tests=not args.no_rust,
+            verifier_id=args.verifier_id if args.sign else "",
+            verifier_key=verifier_key,
+            baseline_tests_count=args.baseline_tests,
+        )
+        print(json.dumps(report.to_dict(), indent=2))
+        return 0 if report.passed else 1
+    if args.ci_cmd == "worker":
+        policy = load_policies([DEFAULT_POLICY_NAME])
+        ci_key = _load_or_create_keypair(store.state_dir / "ci_verifier_key.json", sig_alg=args.sig_alg)
+        kem_path = store.state_dir / "kem_keypair.json"
+        kem_kp = HybridKemKeyPair.load(kem_path) if kem_path.is_file() else HybridKemKeyPair.generate()
+        if not kem_path.is_file():
+            kem_kp.save(kem_path)
+        verifier = PrivateCIVerifier(
+            verifier_id=args.verifier_id,
+            signing_key=ci_key,
+            kem_keypair=kem_kp,
+            schedule_path=store.state_dir / "schedule.json",
+        )
+        node = SwarmNode(
+            store=store,
+            policy=policy,
+            ci_verifier=verifier,
+            host=args.host,
+            port=args.port,
+        )
+
+        async def _run_worker() -> None:
+            url = await node.start()
+            print(
+                json.dumps(
+                    {
+                        "status": "listening",
+                        "url": url,
+                        "verifier": verifier.public_info(),
+                    },
+                    indent=2,
+                ),
+                flush=True,
+            )
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                pass
+            finally:
+                await node.stop()
+
+        try:
+            asyncio.run(_run_worker())
+        except KeyboardInterrupt:
+            pass
+        return 0
+    if args.ci_cmd == "mesh-verify":
+        files = collect_repo_source_files(Path(args.repo))
+        commit = build_commit(
+            files=files,
+            parent_hash=GENESIS_PARENT,
+            author_id="local-submitter",
+            message="decentralized private CI verification",
+        )
+        client = PrivateCIMeshClient(proxy_url=args.proxy)
+
+        async def _fanout() -> list[dict[str, object]]:
+            res = await asyncio.gather(
+                *(
+                    client.submit_encrypted_ci_job(
+                        peer_url=u,
+                        commit=commit,
+                        files=files,
+                        baseline_tests_count=args.baseline_tests,
+                        amorphous_iterations=args.iterations,
+                        run_python_tests=args.python_tests,
+                        run_rust_tests=args.rust_tests,
+                    )
+                    for u in args.peer
+                )
+            )
+            return [r.to_dict() for r in res]
+
+        results = asyncio.run(_fanout())
+        passed_count = sum(1 for r in results if r.get("passed"))
+        print(
+            json.dumps(
+                {
+                    "tree_root": commit.tree_root,
+                    "commit_hash": commit.commit_hash,
+                    "peers_queried": len(results),
+                    "peers_passed": passed_count,
+                    "e2ee_protected": True,
+                    "results": results,
+                },
+                indent=2,
+            )
+        )
+        return 0 if passed_count == len(results) and len(results) > 0 else 1
+    return 1
 
 
 def _cmd_pi(args: argparse.Namespace) -> int:
@@ -1008,6 +1118,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--peer", action="append", default=[], help="Known peer URLs advertised over PEX.")
     p_srv.add_argument("--anti-leech", action="store_true", help="Throttle chronic zero-upload leechers after free bootstrap chunks.")
     p_srv.add_argument("--free-bootstrap-chunks", type=int, default=8, help="Free chunks served to new peers before requiring seeder credit.")
+    p_srv.add_argument("--enable-ci-verifier", action="store_true", help="Also serve zero-retention E2EE decentralized CI verification (/v1/ci/verify).")
+    p_srv.add_argument("--verifier-id", default="peer-ci-verifier", help="Verifier ID when --enable-ci-verifier is active.")
+    p_srv.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()), help="Signature algorithm for CI attestations.")
     p_srv.set_defaults(func=_cmd_serve)
 
     p_prov = sub.add_parser("provide", help="Provide P2P model inference to peers (free or paid with EVM crypto).")
@@ -1107,9 +1220,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--seed", default="", help="Optional hex seed for deterministic reproduction.")
     p_aud.set_defaults(func=_cmd_security_audit)
 
-    p_vcs = sub.add_parser("vcs", help="Inspect the built-in decentralized Git-like VCS and maintainer quorum.")
+    p_vcs = sub.add_parser("vcs", help="Inspect or P2P-sync the built-in decentralized Git-like VCS (zero GitHub).")
     vcs_sub = p_vcs.add_subparsers(dest="vcs_cmd", required=True)
     vcs_sub.add_parser("status", help="Show decentralized VCS head, commit count, and quorum governance.")
+    p_vsync = vcs_sub.add_parser("sync", help="Clone or sync commits & blobs directly from P2P peers (with full local quorum + malware verification).")
+    p_vsync.add_argument("--peer", action="append", required=True, help="Seed peer URL (repeatable; supports .onion via --proxy).")
+    p_vsync.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL (e.g. socks5h://127.0.0.1:9050).")
     p_vcs.set_defaults(func=_cmd_vcs)
 
     p_cmp = sub.add_parser("compute", help="Offer a bounded compute slice or inspect decentralized LoRA/inference jobs.")
@@ -1210,6 +1326,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_cirun.add_argument("--sign", action="store_true", help="Emit a signed decentralized CIAttestation on pass.")
     p_cirun.add_argument("--verifier-id", default="local-ci-verifier")
     p_cirun.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    p_ciwrk = ci_sub.add_parser("worker", help="Run a private zero-retention Hybrid PQ E2EE decentralized CI verifier peer.")
+    p_ciwrk.add_argument("--host", default="127.0.0.1")
+    p_ciwrk.add_argument("--port", type=int, default=7766)
+    p_ciwrk.add_argument("--verifier-id", default="private-ci-worker")
+    p_ciwrk.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    p_cimv = ci_sub.add_parser("mesh-verify", help="Fan out E2EE CI verification in parallel to independent P2P verifier peers.")
+    p_cimv.add_argument("--repo", default=".", help="Repository directory to verify privately across peers.")
+    p_cimv.add_argument("--peer", action="append", required=True, help="Remote CI verifier peer URL (repeatable).")
+    p_cimv.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL.")
+    p_cimv.add_argument("--iterations", type=int, default=6)
+    p_cimv.add_argument("--baseline-tests", type=int, default=0)
+    p_cimv.add_argument("--python-tests", action="store_true")
+    p_cimv.add_argument("--rust-tests", action="store_true")
     p_ci.set_defaults(func=_cmd_ci)
 
     p_pi = sub.add_parser("pi", help="Run verified local models and LoRA adapters directly inside the Pi-style harness.")

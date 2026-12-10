@@ -608,9 +608,11 @@ class HidingFaceVCS:
     def init_repo(self, governance: GovernanceState) -> None:
         if governance.quorum_threshold < 1 or governance.quorum_threshold > len(governance.maintainers):
             raise VcsError("quorum_threshold must be between 1 and number of maintainers.")
+        gov_dict = governance.to_dict()
         payload = {
             "head": GENESIS_PARENT,
-            "governance": governance.to_dict(),
+            "governance": gov_dict,
+            "genesis_governance": gov_dict,
             "history": [],
         }
         with file_lock(self.state_path):
@@ -628,6 +630,11 @@ class HidingFaceVCS:
     @property
     def governance(self) -> GovernanceState:
         return GovernanceState.from_dict(self._read_state()["governance"])
+
+    @property
+    def genesis_governance(self) -> GovernanceState:
+        st = self._read_state()
+        return GovernanceState.from_dict(st.get("genesis_governance") or st["governance"])
 
     def list_commits(self) -> list[str]:
         return list(self._read_state().get("history", []))

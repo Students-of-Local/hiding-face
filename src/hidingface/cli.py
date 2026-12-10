@@ -29,6 +29,12 @@ from hidingface.crypto import (
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
+from hidingface.e2ee import (
+    HybridKemKeyPair,
+    LocalEncryptedVault,
+    decrypt_file_from_peer,
+    encrypt_file_for_peer,
+)
 from hidingface.inference import (
     EchoTestBackend,
     InferenceClient,
@@ -62,6 +68,7 @@ from hidingface.runtime import PiHarnessRuntime
 from hidingface.scanner import scan_artifact_deep
 from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore
 from hidingface.swarm import SwarmClient, SwarmNode
+from hidingface.swarms import SwarmCoordinator, SwarmKind
 from hidingface.training import TrainingProvenance, TrainingPublisher
 from hidingface.vcs import HidingFaceVCS
 from hidingface.types import (
@@ -413,6 +420,7 @@ def _cmd_provide(args: argparse.Namespace) -> int:
         ledger=ledger,
         revocations=revocations,
         provider_key=provider_key,
+        require_encrypted_requests=args.require_e2ee,
         host=args.host,
         port=args.port,
     )
@@ -469,7 +477,9 @@ def _cmd_infer(args: argparse.Namespace) -> int:
         system_prompt=args.system,
     )
     try:
-        resp = asyncio.run(client.infer(args.provider, req, attestation=token, payment_proof=proof))
+        resp = asyncio.run(
+            client.infer(args.provider, req, attestation=token, payment_proof=proof, encrypted=args.encrypt)
+        )
         print(json.dumps(resp.to_dict(), indent=2))
         return 0
     except PaymentRequiredError as exc:
@@ -688,6 +698,61 @@ def _cmd_arsi(args: argparse.Namespace) -> int:
             bounty_atomic=args.bounty,
         )
         print(json.dumps(task.to_dict(), indent=2))
+        return 0
+    return 1
+
+
+def _cmd_e2ee(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    kem_path = store.state_dir / "kem_keypair.json"
+    if args.e2ee_cmd == "keygen":
+        kp = HybridKemKeyPair.generate(kem_alg=args.kem_alg or None)
+        kp.save(kem_path)
+        print(json.dumps({"kem_alg": kp.kem_alg, "fingerprint": kp.fingerprint, "public_key_b64": kp.public_key_b64}, indent=2))
+        return 0
+    if args.e2ee_cmd == "encrypt-file":
+        res = encrypt_file_for_peer(
+            source_path=Path(args.source),
+            dest_envelope_path=Path(args.out),
+            recipient_public_key_b64=args.recipient_pubkey,
+            recipient_kem_alg=args.kem_alg,
+            purpose=args.purpose,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.e2ee_cmd == "decrypt-file":
+        kp = HybridKemKeyPair.load(kem_path)
+        out = decrypt_file_from_peer(Path(args.envelope), kp, Path(args.out_dir), purpose=args.purpose)
+        print(json.dumps({"decrypted_path": str(out)}, indent=2))
+        return 0
+    if args.e2ee_cmd == "vault-put":
+        vault = LocalEncryptedVault(store.state_dir / "vault")
+        data = Path(args.source).read_bytes()
+        rid = vault.put_record(kind=args.kind, data=data)
+        print(json.dumps({"record_id": rid, "kind": args.kind, "encrypted_at_rest": True}, indent=2))
+        return 0
+    return 1
+
+
+def _cmd_swarm_mesh(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    coord = SwarmCoordinator(store.state_dir / "swarms.json")
+    kem_path = store.state_dir / "kem_keypair.json"
+    if args.sm_cmd == "list":
+        print(json.dumps({"swarms": coord.list_swarms(), "e2ee_protected": True}, indent=2))
+        return 0
+    if args.sm_cmd == "create":
+        kp = HybridKemKeyPair.load(kem_path) if kem_path.is_file() else HybridKemKeyPair.generate()
+        if not kem_path.is_file():
+            kp.save(kem_path)
+        summary = coord.form_swarm(
+            name=args.name,
+            kind=SwarmKind(args.kind),
+            founder_id=args.founder_id,
+            founder_kem_keypair=kp,
+            topic_or_model_root=args.topic,
+        )
+        print(json.dumps(summary, indent=2))
         return 0
     return 1
 
@@ -963,6 +1028,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prov.add_argument("--rpc-url", default="", help="EVM JSON-RPC endpoint for verifying on-chain payments.")
     p_prov.add_argument("--min-confirmations", type=int, default=1)
     p_prov.add_argument("--allow-vouchers", action="store_true", help="Accept Ed25519 signed payment-channel vouchers.")
+    p_prov.add_argument("--require-e2ee", action="store_true", help="Reject unencrypted inference requests; require X25519+ML-KEM-768 E2EE.")
     p_prov.set_defaults(func=_cmd_provide)
 
     p_quote = sub.add_parser("quote", help="Request an Ed25519-signed crypto inference quote from a peer.")
@@ -984,6 +1050,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--invoice", default=None, help="Saved invoice JSON (pair with --tx-hash).")
     p_inf.add_argument("--tx-hash", default=None, help="Confirmed EVM transaction hash paying the invoice.")
     p_inf.add_argument("--payment-proof", default=None, help="Path to CryptoPaymentProof JSON.")
+    p_inf.add_argument("--encrypt", action="store_true", help="Encrypt prompt, messages, files, and response end-to-end with Hybrid X25519+ML-KEM-768.")
     p_inf.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL.")
     p_inf.set_defaults(func=_cmd_infer)
 
@@ -1074,6 +1141,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_apost.add_argument("--min-amorphous", type=int, default=10)
     p_apost.add_argument("--bounty", type=int, default=0)
     p_arsi.set_defaults(func=_cmd_arsi)
+
+    p_e2 = sub.add_parser("e2ee", help="Hybrid post-quantum (X25519+ML-KEM-768 + AES-256-GCM) encryption for files, traces, and vault.")
+    e2_sub = p_e2.add_subparsers(dest="e2ee_cmd", required=True)
+    p_ek = e2_sub.add_parser("keygen", help="Generate and save local Hybrid PQ KEM keypair (0600).")
+    p_ek.add_argument("--kem-alg", default="")
+    p_ef = e2_sub.add_parser("encrypt-file", help="Encrypt a data file or training dataset for a peer.")
+    p_ef.add_argument("source")
+    p_ef.add_argument("--out", required=True)
+    p_ef.add_argument("--recipient-pubkey", required=True)
+    p_ef.add_argument("--kem-alg", default="x25519+ml-kem-768")
+    p_ef.add_argument("--purpose", default="file_upload")
+    p_df = e2_sub.add_parser("decrypt-file", help="Decrypt a peer-encrypted file or dataset using local KEM key.")
+    p_df.add_argument("envelope")
+    p_df.add_argument("--out-dir", required=True)
+    p_df.add_argument("--purpose", default="file_upload")
+    p_vp = e2_sub.add_parser("vault-put", help="Store a file, reasoning trace, or training data encrypted at rest in the local vault.")
+    p_vp.add_argument("source")
+    p_vp.add_argument("--kind", default="uploaded_file")
+    p_e2.set_defaults(func=_cmd_e2ee)
+
+    p_sm = sub.add_parser("swarm-mesh", help="Form and coordinate autonomous E2EE seed, inference, and agent swarms.")
+    sm_sub = p_sm.add_subparsers(dest="sm_cmd", required=True)
+    sm_sub.add_parser("list", help="List locally tracked encrypted swarms.")
+    p_sc = sm_sub.add_parser("create", help="Form a new E2EE swarm with a Hybrid PQ wrapped 256-bit group key.")
+    p_sc.add_argument("--name", required=True)
+    p_sc.add_argument("--kind", default="agent_swarm", choices=[k.value for k in SwarmKind])
+    p_sc.add_argument("--founder-id", default="local-founder")
+    p_sc.add_argument("--topic", default="")
+    p_sm.set_defaults(func=_cmd_swarm_mesh)
 
     p_cat = sub.add_parser("catalog", help="Inspect auto-grouped model/quant families and trust sections (verified vs custom untrusted).")
     cat_sub = p_cat.add_subparsers(dest="cat_cmd", required=True)

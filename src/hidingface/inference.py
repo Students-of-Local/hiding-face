@@ -38,6 +38,15 @@ from hidingface.crypto import (
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
+from hidingface.e2ee import (
+    EncryptedEnvelope,
+    EncryptionError,
+    HybridKemKeyPair,
+    open_json,
+    pq_kem_native_available,
+    seal_json,
+    supported_kem_algorithms,
+)
 from hidingface.payments import (
     DEFAULT_USDC_CONTRACTS,
     SUPPORTED_ASSETS,
@@ -90,15 +99,22 @@ class InferenceRequest:
     max_tokens: int = 256
     temperature: float = 0.2
     system_prompt: str = ""
+    messages: tuple[dict[str, str], ...] = ()
+    attachments: tuple[dict[str, str], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "model_id": self.model_id,
             "prompt": self.prompt,
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
             "system_prompt": self.system_prompt,
         }
+        if self.messages:
+            out["messages"] = [dict(m) for m in self.messages]
+        if self.attachments:
+            out["attachments"] = [dict(a) for a in self.attachments]
+        return out
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> InferenceRequest:
@@ -114,6 +130,8 @@ class InferenceRequest:
             max_tokens=max_tokens,
             temperature=float(data.get("temperature", 0.2)),
             system_prompt=str(data.get("system_prompt", "")),
+            messages=tuple(dict(m) for m in data.get("messages", ())),
+            attachments=tuple(dict(a) for a in data.get("attachments", ())),
         )
 
 
@@ -127,9 +145,11 @@ class InferenceResponse:
     payment_verified: bool
     invoice_id: str | None = None
     receipt_id: str | None = None
+    reasoning_trace: str = ""
+    encrypted: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "model_id": self.model_id,
             "merkle_root": self.merkle_root,
             "text": self.text,
@@ -139,6 +159,11 @@ class InferenceResponse:
             "invoice_id": self.invoice_id,
             "receipt_id": self.receipt_id,
         }
+        if self.reasoning_trace:
+            out["reasoning_trace"] = self.reasoning_trace
+        if self.encrypted:
+            out["encrypted"] = True
+        return out
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> InferenceResponse:
@@ -151,6 +176,8 @@ class InferenceResponse:
             payment_verified=bool(data.get("payment_verified", False)),
             invoice_id=data.get("invoice_id"),
             receipt_id=data.get("receipt_id"),
+            reasoning_trace=str(data.get("reasoning_trace", "")),
+            encrypted=bool(data.get("encrypted", False)),
         )
 
 
@@ -308,6 +335,8 @@ class InferenceNode:
         revocations: RevocationList | None = None,
         sentinel: AntiSpySentinel | None = None,
         provider_key: KeyPair | None = None,
+        kem_keypair: HybridKemKeyPair | None = None,
+        require_encrypted_requests: bool = False,
         host: str = "127.0.0.1",
         port: int = 0,
     ) -> None:
@@ -326,6 +355,8 @@ class InferenceNode:
         )
         self.sentinel = sentinel or AntiSpySentinel()
         self.provider_key = provider_key or KeyPair.generate()
+        self.kem_keypair = kem_keypair or HybridKemKeyPair.generate()
+        self.require_encrypted_requests = require_encrypted_requests
         self.host = host
         self.port = port
         self._server: asyncio.AbstractServer | None = None
@@ -448,6 +479,10 @@ class InferenceNode:
                         "status": "ok",
                         "policy_id": self.policy.policy_id,
                         "provider_public_key": self.provider_key.public_key_b64,
+                        "kem_public_key_b64": self.kem_keypair.public_key_b64,
+                        "kem_alg": self.kem_keypair.kem_alg,
+                        "e2ee_supported": True,
+                        "require_encrypted_requests": self.require_encrypted_requests,
                         "pricing": self.pricing.to_dict() if self.pricing else {"free": True},
                     },
                 )
@@ -463,7 +498,11 @@ class InferenceNode:
                         "schema_major": SUPPORTED_SCHEMA_MAJOR,
                         "hash_algorithms": list(supported_hash_algorithms()),
                         "signature_algorithms": list(supported_signature_algorithms()),
+                        "kem_algorithms": list(supported_kem_algorithms()),
                         "post_quantum_native": post_quantum_native_available(),
+                        "post_quantum_kem_native": pq_kem_native_available(),
+                        "e2ee_supported": True,
+                        "require_encrypted_requests": self.require_encrypted_requests,
                         "payment_methods": ["onchain_tx", "signed_voucher"],
                         "supported_assets": sorted(SUPPORTED_ASSETS),
                         "supported_chains": sorted(DEFAULT_USDC_CONTRACTS.keys()),
@@ -518,9 +557,36 @@ class InferenceNode:
                         {"error": "NODE_PAUSED", "detail": sched_reason},
                     )
                     return
+                is_encrypted = headers.get("x-hidingface-encrypted", "").strip() == "1"
+                reply_kem_pub = ""
+                reply_kem_alg = ""
+                if not is_encrypted and self.require_encrypted_requests:
+                    await self._send_json(
+                        writer,
+                        426,
+                        "Upgrade Required",
+                        {
+                            "error": "ENCRYPTION_REQUIRED",
+                            "detail": "Provider requires Hybrid PQ E2EE requests (X-HidingFace-Encrypted: 1).",
+                            "kem_public_key_b64": self.kem_keypair.public_key_b64,
+                            "kem_alg": self.kem_keypair.kem_alg,
+                        },
+                    )
+                    return
+
                 try:
-                    req_obj = InferenceRequest.from_dict(json.loads(body.decode("utf-8")))
-                except Exception as exc:
+                    raw_json = json.loads(body.decode("utf-8"))
+                    if is_encrypted:
+                        env = EncryptedEnvelope.from_dict(raw_json["envelope"])
+                        reply_kem_pub = str(raw_json["reply_kem_public_key_b64"])
+                        reply_kem_alg = str(raw_json.get("reply_kem_alg", self.kem_keypair.kem_alg))
+                        decrypted_req = open_json(
+                            env, self.kem_keypair, expected_aad=b"hidingface:infer:req:v1"
+                        )
+                        req_obj = InferenceRequest.from_dict(decrypted_req)
+                    else:
+                        req_obj = InferenceRequest.from_dict(raw_json)
+                except (EncryptionError, Exception) as exc:
                     await self._send_json(writer, 400, "Bad Request", {"error": f"INVALID_REQUEST: {exc}"})
                     return
 
@@ -650,8 +716,18 @@ class InferenceNode:
                     payment_verified=payment_verified,
                     invoice_id=invoice_id,
                     receipt_id=rcpt_id,
+                    encrypted=is_encrypted,
                 )
-                await self._send_json(writer, 200, "OK", resp.to_dict())
+                if is_encrypted:
+                    resp_env = seal_json(
+                        resp.to_dict(),
+                        recipient_public_key_b64=reply_kem_pub,
+                        recipient_kem_alg=reply_kem_alg,
+                        aad=b"hidingface:infer:resp:v1",
+                    )
+                    await self._send_json(writer, 200, "OK", {"encrypted": True, "envelope": resp_env.to_dict()})
+                else:
+                    await self._send_json(writer, 200, "OK", resp.to_dict())
                 return
 
             await self._send_json(writer, 404, "Not Found", {"error": "ROUTE_NOT_FOUND"})
@@ -676,6 +752,14 @@ class InferenceClient:
     def __init__(self, proxy_url: str | None = None, timeout: float = 60.0) -> None:
         self.proxy_url = proxy_url
         self.timeout = timeout
+
+    async def health(self, provider_url: str) -> dict[str, Any]:
+        status, _, body = await _http_request(
+            provider_url, "GET", "/v1/inference/health", proxy_url=self.proxy_url, timeout=self.timeout
+        )
+        if status != 200:
+            raise SwarmError(f"Provider {provider_url} returned HTTP {status} for /v1/inference/health.")
+        return json.loads(body.decode("utf-8"))
 
     async def capabilities(self, provider_url: str) -> dict[str, Any]:
         status, _, body = await _http_request(
@@ -712,6 +796,7 @@ class InferenceClient:
         attestation: ComplianceAttestationToken | None = None,
         payment_proof: CryptoPaymentProof | None = None,
         payment_callback: Callable[[InferenceInvoice], CryptoPaymentProof] | None = None,
+        encrypted: bool = False,
     ) -> InferenceResponse:
         headers: dict[str, str] = {}
         if attestation is not None:
@@ -719,7 +804,29 @@ class InferenceClient:
         if payment_proof is not None:
             headers["X-HidingFace-Payment-Proof"] = encode_payment_header(payment_proof)
 
-        payload = json.dumps(request.to_dict()).encode("utf-8")
+        reply_kp: HybridKemKeyPair | None = None
+        if encrypted:
+            info = await self.health(provider_url)
+            prov_kem_pub = str(info["kem_public_key_b64"])
+            prov_kem_alg = str(info["kem_alg"])
+            reply_kp = HybridKemKeyPair.generate(kem_alg=prov_kem_alg)
+            env = seal_json(
+                request.to_dict(),
+                recipient_public_key_b64=prov_kem_pub,
+                recipient_kem_alg=prov_kem_alg,
+                aad=b"hidingface:infer:req:v1",
+            )
+            headers["X-HidingFace-Encrypted"] = "1"
+            payload = json.dumps(
+                {
+                    "envelope": env.to_dict(),
+                    "reply_kem_public_key_b64": reply_kp.public_key_b64,
+                    "reply_kem_alg": reply_kp.kem_alg,
+                }
+            ).encode("utf-8")
+        else:
+            payload = json.dumps(request.to_dict()).encode("utf-8")
+
         status, _, body = await _http_request(
             provider_url,
             "POST",
@@ -744,6 +851,7 @@ class InferenceClient:
                     attestation=attestation,
                     payment_proof=proof,
                     payment_callback=None,
+                    encrypted=encrypted,
                 )
             raise PaymentRequiredError(
                 f"Provider {provider_url} requires crypto payment (402): {data.get('detail') or data.get('error')}",
@@ -753,4 +861,13 @@ class InferenceClient:
         if status != 200:
             raise SwarmError(f"Provider {provider_url} returned HTTP {status}: {body.decode('utf-8', errors='replace')}")
 
-        return InferenceResponse.from_dict(json.loads(body.decode("utf-8")))
+        resp_data = json.loads(body.decode("utf-8"))
+        if encrypted and reply_kp is not None and resp_data.get("encrypted"):
+            dec = open_json(
+                EncryptedEnvelope.from_dict(resp_data["envelope"]),
+                reply_kp,
+                expected_aad=b"hidingface:infer:resp:v1",
+            )
+            dec["encrypted"] = True
+            return InferenceResponse.from_dict(dec)
+        return InferenceResponse.from_dict(resp_data)

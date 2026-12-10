@@ -97,6 +97,23 @@ from hidingface.crypto import (
     unregister_signature_algorithm,
     verify_merkle_proof,
 )
+from hidingface.e2ee import (
+    CLASSICAL_KEM_ALG,
+    HYBRID_PQ_KEM_ALG,
+    EncryptedEnvelope,
+    EncryptionError,
+    HybridKemKeyPair,
+    LocalEncryptedVault,
+    decrypt_file_from_peer,
+    default_kem_alg,
+    encrypt_file_for_peer,
+    open_envelope,
+    open_json,
+    pq_kem_native_available,
+    seal_envelope,
+    seal_json,
+    supported_kem_algorithms,
+)
 from hidingface.inference import (
     EchoTestBackend,
     InferenceBackend,
@@ -155,6 +172,7 @@ from hidingface.security import SecurityError, inspect_weight_file_safety, valid
 from hidingface.sentinel import AntiSpySentinel, SentinelVerdict, solve_pow_challenge, verify_pow_solution
 from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore, default_data_dir
 from hidingface.swarm import ComplianceDeniedError, PullReport, SwarmClient, SwarmError, SwarmNode
+from hidingface.swarms import EncryptedSwarmMessage, SwarmCoordinator, SwarmKind, SwarmMember
 from hidingface.training import PublishCheckpointResult, TrainingProvenance, TrainingPublisher
 from hidingface.types import (
     PROTOCOL_VERSION,
@@ -187,10 +205,29 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.5.2"
+__version__ = "0.6.0"
 
 __all__ = [
     "__version__",
+    "CLASSICAL_KEM_ALG",
+    "EncryptedEnvelope",
+    "EncryptedSwarmMessage",
+    "EncryptionError",
+    "HYBRID_PQ_KEM_ALG",
+    "HybridKemKeyPair",
+    "LocalEncryptedVault",
+    "SwarmCoordinator",
+    "SwarmKind",
+    "SwarmMember",
+    "decrypt_file_from_peer",
+    "default_kem_alg",
+    "encrypt_file_for_peer",
+    "open_envelope",
+    "open_json",
+    "pq_kem_native_available",
+    "seal_envelope",
+    "seal_json",
+    "supported_kem_algorithms",
     "MIN_INDEPENDENT_VERIFIERS",
     "ModelTrustRecord",
     "ModelTrustRegistry",

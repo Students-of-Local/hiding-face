@@ -67,6 +67,7 @@ and are verified in CI by both Python `pytest` and Rust `cargo test`.
 | `X-HidingFace-Payment-Proof` | 16 KiB | URL-safe base64 canonical JSON | `CryptoPaymentProof` (`onchain_tx` or `signed_voucher`) for HTTP 402 inference |
 | `X-HidingFace-Seeder-Proof` | 16 KiB | URL-safe base64 canonical JSON | Short-lived signed `SeederMaskProof` proving verified seeder trust for anti-leech priority |
 | `X-HidingFace-PoW-Solution` | 64 B | ASCII hex nonce | Lightweight SHA-256 hashcash solution answering `429 POW_CHALLENGE_REQUIRED` |
+| `X-HidingFace-Encrypted` | 1 B | ASCII `1` | Marks request/response body as Hybrid `X25519+ML-KEM-768` + `AES-256-GCM` E2EE envelope |
 
 HTTP request header budget is 32 KiB to accommodate combined post-quantum
 attestation and payment headers cleanly.
@@ -83,6 +84,7 @@ attestation and payment headers cleanly.
 | `GET` | `/v1/compute/offers` | `200` signed bounded GPU/LoRA/CI compute slice offers |
 | `GET` | `/v1/arsi/tasks` | `200` decentralized P-vs-NP ARSI self-improvement task board |
 | `GET` | `/v1/catalog` | `200` auto-grouped model/quant/LoRA families sectioned into `standardized_verified`, `community_trusted`, `untrusted_custom`, and `quarantined_slashed` |
+| `GET` | `/v1/swarms` | `200` active formed E2EE swarms (metadata only; zero plaintext messages or traces) |
 | `GET` | `/v1/models` | `200` catalog with `merkle_root`, `tier`, `attestation_required` |
 | `GET` | `/v1/manifests/{ref}` | `200` signed `.hfm.json` manifest by `merkle_root` or `model_id` |
 | `GET` | `/v1/chunks/{merkle_root}/{chunk_sha256}` | `200` raw chunk bytes (`403` if `covered` without valid non-revoked CAT) |
@@ -108,4 +110,5 @@ stable identifiers:
 `CHUNK_MISSING`, `INVALID_REQUEST`, `PAYLOAD_TOO_LARGE`,
 `UNSUPPORTED_ALGORITHM`, `UNSUPPORTED_SCHEMA`, `REVOKED`,
 `SPY_BOT_BLOCKED`, `POW_CHALLENGE_REQUIRED`, `LEECH_THROTTLED`,
+`NODE_PAUSED`, `ENCRYPTION_REQUIRED`,
 `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED`, `INTERNAL_ERROR`.

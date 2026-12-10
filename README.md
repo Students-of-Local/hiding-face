@@ -29,6 +29,7 @@ Hiding Face gives developers and self-hosted operators a future-proof, clean-roo
 5. **Privacy-first P2P swarm, anti-leeching, & untraceable mask rotation (`hidingface.store`, `hidingface.swarm`, `hidingface.reputation`, `hidingface.sentinel`):** Constant-memory streaming chunking, randomized chunk fetch order, neutral `User-Agent: HidingFace/1`, TLS 1.2+/1.3 + RFC 1928 SOCKS5h/Tor routing (`.onion` supported), cloud metadata SSRF blocking (including decimal/hex/IPv4-mapped IPv6), anti-leeching throttling with verified seeder priority, zero-PII pseudonymous seeder leaderboard with nullifier-guarded `change_mask()` rotation (wipes seeding history, preserves quantized secret trust score), and an ephemeral RAM-only `AntiSpySentinel` that bans surveillance crawlers, honeypot probes, and existence-oracle bots without blocking legitimate users.
 6. **Train-and-publish, deep malware/spy-model screening, & amorphous continuous fuzzing (`hidingface.training`, `hidingface.scanner`, `hidingface.amorphous`):** Publish freshly trained checkpoints and LoRA adapters directly with verifiable provenance (`hidf train-publish`), deep container/polyglot/SSTI/ONNX-traversal scanning (`hidf scan`), behavioral canary probing for covert exfiltration beacons, and a CSPRNG-seeded polymorphic adversarial test gate (`hidf security-audit`) running continuously in CI.
 7. **GitHub-independent decentralized VCS, compute mesh, Pi harness, & P-vs-NP ARSI (`hidingface.vcs`, `hidingface.compute`, `hidingface.runtime`, `hidingface.arsi`, `rust/src/vcs.rs`):** Built-in content-addressed VCS with M-of-N maintainer quorum governance, K-of-M decentralized CI attestations, and an unbypassable founder-proof AST/binary malware gate; bounded GPU/VRAM compute slice sharing for LoRA training, inference, and CI; a minimal Pi-style runtime harness running verified models/LoRAs directly inside the mesh; and P-vs-NP autonomous self-improvement backed by the **Courage** official text-only, prompt-injection-resistant model family (`courage-0.6b`, default `courage-1.7b`, `courage-4b`, `courage-8b`; specification in [policy/courage-family.json](policy/courage-family.json), zero weights hosted in repo) where unmodified quorum-approved agents patch vulnerabilities (red-first exploit proofs) and accelerate code (paired speedup proofs) with zero regressions.
+8. **End-to-end Hybrid Post-Quantum Encryption & Autonomous Encrypted Swarm Formation (`hidingface.e2ee`, `hidingface.swarms`):** Encrypts all inference requests, responses, uploaded data files, messages, reasoning traces, and private training datasets with **X25519 + NIST FIPS 203 ML-KEM-768 + HKDF-SHA3-256 + AES-256-GCM** (`--encrypt`, `--require-e2ee`, `LocalEncryptedVault`), and lets peers and Courage agents form E2EE seed, inference, and agent swarms (`hidf swarm-mesh create`) with forward-secret group-key rotation on leave or slash.
 
 ## Hybrid architecture (Python SDK + Rust core)
 
@@ -145,6 +146,11 @@ hidf schedule resume
 
 # Inspect auto-grouped standardized model/quant families vs untrusted custom-trained models
 hidf catalog show
+
+# Generate Hybrid PQ KEM keys, encrypt uploaded files/datasets, and form an E2EE swarm
+hidf e2ee keygen
+hidf swarm-mesh create --name courage-security-swarm --kind agent_swarm
+hidf infer courage/courage-1.7b --provider http://127.0.0.1:7755 --prompt "Audit this module." --encrypt
 ```
 
 ### 5. Local protocol workbench

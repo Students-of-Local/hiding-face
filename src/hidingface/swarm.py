@@ -61,6 +61,7 @@ from hidingface.security import (
 )
 from hidingface.sentinel import AntiSpySentinel
 from hidingface.store import ModelStore
+from hidingface.swarms import SwarmCoordinator
 from hidingface.vcs import HidingFaceVCS
 from hidingface.types import (
     PROTOCOL_VERSION,
@@ -486,6 +487,11 @@ class SwarmNode:
                 trust = ModelTrustRegistry(self.store.state_dir / "model_trust.json")
                 grouped = auto_group_manifests(self.store.list_manifests(), trust)
                 await self._send_json(writer, 200, "OK", grouped)
+                return
+
+            if path == "/v1/swarms":
+                coord = SwarmCoordinator(self.store.state_dir / "swarms.json")
+                await self._send_json(writer, 200, "OK", {"swarms": coord.list_swarms(), "e2ee_protected": True})
                 return
 
             if path == "/v1/models":

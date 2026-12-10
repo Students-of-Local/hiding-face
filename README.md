@@ -130,9 +130,18 @@ hidf compute offer --endpoint https://your-peer:7755 --gpu-percent 40 --payout-a
 # Run a Merkle-verified model (+ optional LoRA) directly in the embedded Pi-style harness
 hidf pi run local/my-model-8b --prompt "Audit this parser." --backend echo
 
-# Inspect GitHub-independent VCS quorum and P-vs-NP ARSI task board
+# Inspect GitHub-independent VCS quorum, Courage blueprint, and P-vs-NP ARSI task board
 hidf vcs status
+hidf arsi courage
 hidf arsi tasks
+
+# Run Hiding Face's own ultrafast content-addressed decentralized CI and emit a signed attestation
+hidf ci run --iterations 15 --sign --sig-alg ed25519+ml-dsa-65
+
+# Control your device as an opportunistic cluster (pause seeding/inference/training anytime or schedule off-peak hours)
+hidf schedule set --seeding on --inference on --train on --hours 22-7 --ac-only on --gpu-percent 40
+hidf schedule pause
+hidf schedule resume
 ```
 
 ### 5. Local protocol workbench

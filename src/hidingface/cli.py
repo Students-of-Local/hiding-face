@@ -19,7 +19,8 @@ from hidingface.attestation import (
     TrustedIssuerRegistry,
     verify_attestation_token,
 )
-from hidingface.compute import ComputeMeshRegistry, create_compute_offer
+from hidingface.ci import UltrafastCIRunner
+from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy, create_compute_offer
 from hidingface.crypto import (
     DEFAULT_HASH_ALG,
     DEFAULT_SIG_ALG,
@@ -690,6 +691,77 @@ def _cmd_arsi(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_schedule(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    sched_path = store.state_dir / "schedule.json"
+    cur = OperatorSchedulePolicy.load(sched_path)
+
+    if args.sched_cmd == "show":
+        print(json.dumps(cur.to_dict(), indent=2))
+        return 0
+    if args.sched_cmd == "pause":
+        updated = OperatorSchedulePolicy(**{**cur.to_dict(), "paused": True})
+        updated.save(sched_path)
+        print(json.dumps(updated.to_dict(), indent=2))
+        return 0
+    if args.sched_cmd == "resume":
+        updated = OperatorSchedulePolicy(**{**cur.to_dict(), "paused": False})
+        updated.save(sched_path)
+        print(json.dumps(updated.to_dict(), indent=2))
+        return 0
+    if args.sched_cmd == "set":
+        d = cur.to_dict()
+        if args.seeding is not None:
+            d["allow_seeding"] = args.seeding == "on"
+        if args.inference is not None:
+            d["allow_inference"] = args.inference == "on"
+        if args.train is not None:
+            d["allow_lora_train"] = args.train == "on"
+        if args.ci is not None:
+            d["allow_ci_verify"] = args.ci == "on"
+        if args.hours:
+            if args.hours.lower() == "any":
+                d["active_start_hour_utc"] = None
+                d["active_end_hour_utc"] = None
+            else:
+                s_h, e_h = args.hours.split("-", 1)
+                d["active_start_hour_utc"] = int(s_h)
+                d["active_end_hour_utc"] = int(e_h)
+        if args.gpu_percent is not None:
+            d["max_gpu_percent"] = args.gpu_percent
+        if args.ac_only is not None:
+            d["require_ac_power"] = args.ac_only == "on"
+        if args.max_cpu_load is not None:
+            d["max_cpu_load_ratio"] = args.max_cpu_load
+        if args.max_upload_kbps is not None:
+            d["max_upload_kbps"] = args.max_upload_kbps
+        updated = OperatorSchedulePolicy.from_dict(d)
+        updated.save(sched_path)
+        print(json.dumps(updated.to_dict(), indent=2))
+        return 0
+    return 1
+
+
+def _cmd_ci(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    runner = UltrafastCIRunner(repo_root=Path(args.repo), cache_dir=store.state_dir / "ci_cas")
+    verifier_key = (
+        _load_or_create_keypair(store.state_dir / "ci_verifier_key.json", sig_alg=args.sig_alg)
+        if args.sign
+        else None
+    )
+    report = runner.run(
+        amorphous_iterations=args.iterations,
+        include_python_tests=not args.no_python,
+        include_rust_tests=not args.no_rust,
+        verifier_id=args.verifier_id if args.sign else "",
+        verifier_key=verifier_key,
+        baseline_tests_count=args.baseline_tests,
+    )
+    print(json.dumps(report.to_dict(), indent=2))
+    return 0 if report.passed else 1
+
+
 def _cmd_pi(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
     policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
@@ -984,6 +1056,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_apost.add_argument("--min-amorphous", type=int, default=10)
     p_apost.add_argument("--bounty", type=int, default=0)
     p_arsi.set_defaults(func=_cmd_arsi)
+
+    p_sch = sub.add_parser("schedule", help="Pause, resume, or schedule opportunistic seeding, inference, training, and CI on this device.")
+    sch_sub = p_sch.add_subparsers(dest="sched_cmd", required=True)
+    sch_sub.add_parser("show", help="Show current opportunistic device schedule.")
+    sch_sub.add_parser("pause", help="Immediately pause seeding, inference, and training on this device.")
+    sch_sub.add_parser("resume", help="Resume scheduled participation on this device.")
+    p_sset = sch_sub.add_parser("set", help="Configure roles, active UTC hours, AC-power guard, and GPU/CPU caps.")
+    p_sset.add_argument("--seeding", choices=["on", "off"], default=None)
+    p_sset.add_argument("--inference", choices=["on", "off"], default=None)
+    p_sset.add_argument("--train", choices=["on", "off"], default=None)
+    p_sset.add_argument("--ci", choices=["on", "off"], default=None)
+    p_sset.add_argument("--hours", default="", help="Active UTC hour range like '22-7' or 'any'.")
+    p_sset.add_argument("--gpu-percent", type=int, default=None)
+    p_sset.add_argument("--ac-only", choices=["on", "off"], default=None)
+    p_sset.add_argument("--max-cpu-load", type=float, default=None)
+    p_sset.add_argument("--max-upload-kbps", type=int, default=None)
+    p_sch.set_defaults(func=_cmd_schedule)
+
+    p_ci = sub.add_parser("ci", help="Run Hiding Face's own ultrafast content-addressed decentralized CI DAG.")
+    ci_sub = p_ci.add_subparsers(dest="ci_cmd", required=True)
+    p_cirun = ci_sub.add_parser("run", help="Run fail-fast malware gate + parallel cached tests + fresh amorphous fuzzing.")
+    p_cirun.add_argument("--repo", default=".", help="Repository directory to verify.")
+    p_cirun.add_argument("--iterations", type=int, default=12, help="Fresh amorphous mutation iterations.")
+    p_cirun.add_argument("--no-python", action="store_true", help="Skip Python pytest stage.")
+    p_cirun.add_argument("--no-rust", action="store_true", help="Skip Rust cargo test stage.")
+    p_cirun.add_argument("--baseline-tests", type=int, default=0, help="Minimum required passing test count (zero regressions).")
+    p_cirun.add_argument("--sign", action="store_true", help="Emit a signed decentralized CIAttestation on pass.")
+    p_cirun.add_argument("--verifier-id", default="local-ci-verifier")
+    p_cirun.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    p_ci.set_defaults(func=_cmd_ci)
 
     p_pi = sub.add_parser("pi", help="Run verified local models and LoRA adapters directly inside the Pi-style harness.")
     pi_sub = p_pi.add_subparsers(dest="pi_cmd", required=True)

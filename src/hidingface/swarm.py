@@ -36,7 +36,7 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
-from hidingface.compute import ComputeMeshRegistry
+from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy
 from hidingface.crypto import (
     post_quantum_native_available,
     supported_hash_algorithms,
@@ -528,6 +528,17 @@ class SwarmNode:
                 if manifest is None:
                     self.sentinel.record_not_found_probe(client_source)
                     await self._send_json(writer, 404, "Not Found", {"error": "CHUNK_NOT_IN_MANIFEST"})
+                    return
+
+                sched = OperatorSchedulePolicy.load(self.store.state_dir / "schedule.json")
+                sched_ok, sched_reason = sched.is_role_active("seeding")
+                if not sched_ok:
+                    await self._send_json(
+                        writer,
+                        503,
+                        "Service Unavailable",
+                        {"error": "NODE_PAUSED", "detail": sched_reason},
+                    )
                     return
 
                 if self.enforce_anti_leech:

@@ -31,6 +31,7 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
+from hidingface.compute import OperatorSchedulePolicy
 from hidingface.crypto import (
     KeyPair,
     post_quantum_native_available,
@@ -507,6 +508,16 @@ class InferenceNode:
                 return
 
             if method == "POST" and path == "/v1/inference/completions":
+                sched = OperatorSchedulePolicy.load(self.store.state_dir / "schedule.json")
+                sched_ok, sched_reason = sched.is_role_active("inference")
+                if not sched_ok:
+                    await self._send_json(
+                        writer,
+                        503,
+                        "Service Unavailable",
+                        {"error": "NODE_PAUSED", "detail": sched_reason},
+                    )
+                    return
                 try:
                     req_obj = InferenceRequest.from_dict(json.loads(body.decode("utf-8")))
                 except Exception as exc:

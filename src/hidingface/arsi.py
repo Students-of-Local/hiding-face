@@ -51,6 +51,7 @@ from hidingface.vcs import (
     CIAttestation,
     GovernanceState,
     VcsCommit,
+    audit_test_tree_non_vacuous,
     build_commit,
     scan_source_tree_for_malware,
     sign_ci_attestation,
@@ -493,10 +494,13 @@ class PvsNPVerifier:
         if proposal.commit.parent_hash != task.target_commit_hash:
             raise ArsiError("Patch proposal parent_hash does not match task target_commit_hash.")
 
-        # 3. Unbypassable malware scan on raw patched files
+        # 3. Unbypassable malware scan + non-vacuous test quality gate on raw patched files
         malware_ok, findings = scan_source_tree_for_malware(files)
         if not malware_ok:
             raise ArsiError("ARSI patch rejected by unbypassable malware gate: " + "; ".join(findings))
+        nv_ok, _real_asserts, nv_findings = audit_test_tree_non_vacuous(files)
+        if not nv_ok:
+            raise ArsiError("ARSI patch rejected by non-vacuous test gate: " + "; ".join(nv_findings))
 
         # 4. Deterministic P-time test, red-first exploit, and paired benchmark evaluation
         ev = evaluator(files)

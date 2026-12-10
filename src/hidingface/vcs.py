@@ -121,9 +121,10 @@ def scan_source_tree_for_malware(files: dict[str, bytes]) -> tuple[bool, tuple[s
         head = raw_bytes[:64]
         for magic, label in FORBIDDEN_EXECUTABLE_MAGICS:
             if head.startswith(magic):
-                # Allow standard `#!/usr/bin/env ...` only in explicit scripts/*.sh? No: block shebangs in library code;
-                # allow `#!/` only in `.sh` files that pass shell backdoor scan.
-                if magic == b"#!" and ext == ".sh":
+                # Allow legitimate text shebangs in .sh/.py and Rust `#![forbid(...)]` inner attributes in .rs
+                if magic == b"#!" and (
+                    ext in (".sh", ".py") or (ext == ".rs" and head.startswith(b"#!["))
+                ):
                     continue
                 findings.append(f"File '{rel_path}' contains forbidden {label} magic bytes.")
 
@@ -136,6 +137,76 @@ def scan_source_tree_for_malware(files: dict[str, bytes]) -> tuple[bool, tuple[s
                 findings.extend(_ast_scan_python_malware(rel_path, text))
 
     return (len(findings) == 0), tuple(findings)
+
+
+def _is_tautological_assert(test_expr: ast.expr) -> bool:
+    """Detect vacuous constant or self-identical assertions like `assert True`, `assert 1 == 1`, `assert x == x`."""
+    if isinstance(test_expr, ast.Constant):
+        return bool(test_expr.value)
+    if isinstance(test_expr, ast.UnaryOp) and isinstance(test_expr.op, ast.Not):
+        if isinstance(test_expr.operand, ast.Constant) and not bool(test_expr.operand.value):
+            return True
+    if isinstance(test_expr, ast.Compare) and len(test_expr.ops) == 1 and len(test_expr.comparators) == 1:
+        op = test_expr.ops[0]
+        if isinstance(op, (ast.Eq, ast.Is)):
+            if ast.dump(test_expr.left) == ast.dump(test_expr.comparators[0]):
+                return True
+    return False
+
+
+def audit_test_tree_non_vacuous(files: dict[str, bytes]) -> tuple[bool, int, tuple[str, ...]]:
+    """P-time AST gate rejecting vacuous, assertion-less, tautological, or skip-gamed tests.
+
+    Returns `(passed, real_assertion_count, findings)`.
+    """
+    findings: list[str] = []
+    total_real_assertions = 0
+
+    for raw_path, raw_bytes in sorted(files.items()):
+        rel = raw_path.replace("\\", "/")
+        if not (rel.endswith(".py") and (rel.startswith("tests/") or Path(rel).name.startswith("test_"))):
+            continue
+        try:
+            tree = ast.parse(raw_bytes.decode("utf-8", errors="replace"), filename=rel)
+        except SyntaxError as exc:
+            findings.append(f"Syntax error in test file '{rel}:{exc.lineno}': {exc.msg}")
+            continue
+
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if not node.name.startswith("test_"):
+                continue
+
+            # Reject unconditional @pytest.mark.skip / @pytest.mark.xfail bypasses on submitted tests
+            for dec in node.decorator_list:
+                d_str = ast.dump(dec)
+                if "attr='skip'" in d_str or "attr='xfail'" in d_str:
+                    findings.append(f"Unconditional skip/xfail decorator rejected in '{rel}:{node.name}'.")
+
+            real_asserts_in_fn = 0
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Assert):
+                    if _is_tautological_assert(sub.test):
+                        findings.append(
+                            f"Vacuous tautological assertion in '{rel}:{node.name}' (line {sub.lineno})."
+                        )
+                    else:
+                        real_asserts_in_fn += 1
+                elif isinstance(sub, ast.Call):
+                    fn_dump = ast.dump(sub.func)
+                    if "attr='raises'" in fn_dump or "attr='warns'" in fn_dump:
+                        real_asserts_in_fn += 1
+                    elif "attr='skip'" in fn_dump and "id='pytest'" in fn_dump:
+                        findings.append(f"Runtime pytest.skip() rejected in '{rel}:{node.name}' (line {sub.lineno}).")
+
+            if real_asserts_in_fn == 0:
+                findings.append(
+                    f"Vacuous test function '{rel}:{node.name}' has zero real assertions or raises checks."
+                )
+            total_real_assertions += real_asserts_in_fn
+
+    return (len(findings) == 0), total_real_assertions, tuple(findings)
 
 
 def compute_tree_root(files: dict[str, bytes], hash_alg: str = DEFAULT_HASH_ALG) -> str:

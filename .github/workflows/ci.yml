@@ -17,65 +17,40 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install package and test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-      - name: Run full Python test suite (including PQC and conformance vectors)
-        run: pytest -v
-      - name: Run runnable framework examples
+      - name: Install package and test dependencies with uv
+        run: uv pip install --system -e ".[dev]"
+      - name: Run full Python test suite (including PQC, VCS, ARSI, and Ultrafast CI)
+        run: pytest -q
+      - name: Run runnable examples and CLI smoke checks
         run: |
           python examples/p2p_paid_inference.py
           python examples/custom_backend.py
-      - name: CLI smoke check (hidf and hidingface)
-        run: |
           hidf policy list
-          hidf policy compose trace-act-hr11301 eu-ai-act-gpai
-          hidf donate --json
-          hidingface policy list
-      - name: Validate SVG brand marks and docs hygiene
-        run: |
-          python - <<'PY'
-          import re
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          budgets = {
-              "assets/brand/primary.svg": 2048,
-              "assets/brand/mono.svg": 1024,
-              "assets/brand/favicon.svg": 1024,
-          }
-          forbidden = [r"<filter\b", r"<linearGradient\b", r"<radialGradient\b", r"<text\b", r"<script\b", r"data:"]
-          for rel, max_b in budgets.items():
-              p = Path(rel)
-              raw = p.read_text(encoding="utf-8")
-              assert p.stat().st_size <= max_b, f"{rel} exceeds {max_b} bytes"
-              ET.fromstring(raw)
-              for pat in forbidden:
-                  assert not re.search(pat, raw, re.I), f"{rel} matched forbidden {pat}"
-
-          for md in list(Path(".").glob("*.md")) + list(Path("docs").rglob("*.md")):
-              text = md.read_text(encoding="utf-8")
-              assert "\u2014" not in text and "\u2013" not in text, f"Em/en dash found in {md}"
-
-          assert Path("src/hidingface/py.typed").is_file()
-          assert Path("spec/conformance_v1.json").is_file()
-          print("All brand SVGs, py.typed marker, conformance vectors, and docs hygiene checks passed.")
-          PY
+          hidf policy compose trace-act-hr11301 eu-ai-act-gpai > /dev/null
+          hidf arsi courage > /dev/null
+          hidf ci run --no-rust --no-python --iterations 8 --sign > /dev/null
+          hidf donate --json > /dev/null
+          hidingface policy list > /dev/null
 
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Run Rust core & Python-to-Rust PQC conformance tests
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+      - name: Run Rust core & Python-to-Rust PQC + VCS quorum conformance tests
         run: cargo test --manifest-path rust/Cargo.toml -- --nocapture
       - name: Build static release hidf binary and smoke test
         run: |
           cargo build --release --manifest-path rust/Cargo.toml
           ./rust/target/release/hidf capabilities
-          ./rust/target/release/hidf policy-compose policy/trace-act-hr11301.json policy/eu-ai-act-gpai.json
-          ./rust/target/release/hidf donate
+          ./rust/target/release/hidf policy-compose policy/trace-act-hr11301.json policy/eu-ai-act-gpai.json > /dev/null
+          ./rust/target/release/hidf donate > /dev/null

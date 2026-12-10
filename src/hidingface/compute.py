@@ -381,3 +381,120 @@ class ComputeMeshRegistry:
             items = [j for j in items if j.status == status]
         items.sort(key=lambda j: (-j.created_at, j.job_id))
         return items
+
+
+@dataclass(frozen=True)
+class OperatorSchedulePolicy:
+    """User- and agent-configurable opportunistic cluster schedule for local devices.
+
+    Lets any person (or their local AI agent) stop seeding/inference/training
+    instantly at any time, cap GPU/bandwidth usage, restrict work to off-peak
+    hours (e.g. overnight 22:00 to 07:00), require AC power, or yield cleanly
+    when CPU load rises.
+    """
+
+    paused: bool = False
+    allow_seeding: bool = True
+    allow_inference: bool = True
+    allow_lora_train: bool = False
+    allow_ci_verify: bool = True
+    active_start_hour_utc: int | None = None  # 0..23 inclusive
+    active_end_hour_utc: int | None = None    # 0..23 exclusive (wraps across midnight)
+    require_ac_power: bool = False
+    max_cpu_load_ratio: float | None = None   # e.g. 0.75 yields when load/cores > 0.75
+    max_gpu_percent: int = 50
+    max_upload_kbps: int | None = None
+
+    def __post_init__(self) -> None:
+        if not (1 <= self.max_gpu_percent <= 100):
+            raise ValueError("max_gpu_percent must be between 1 and 100.")
+        for h in (self.active_start_hour_utc, self.active_end_hour_utc):
+            if h is not None and not (0 <= h <= 23):
+                raise ValueError("Schedule hours must be in 0..23.")
+
+    def _within_hours(self, hour_utc: int) -> bool:
+        if self.active_start_hour_utc is None or self.active_end_hour_utc is None:
+            return True
+        start, end = self.active_start_hour_utc, self.active_end_hour_utc
+        if start == end:
+            return True
+        if start < end:
+            return start <= hour_utc < end
+        # Wraps across midnight (e.g., 22 -> 7)
+        return hour_utc >= start or hour_utc < end
+
+    def is_role_active(
+        self,
+        role: str,
+        now_hour_utc: int | None = None,
+        on_ac_power: bool = True,
+        cpu_load_ratio: float = 0.0,
+    ) -> tuple[bool, str]:
+        """Check whether this device is currently open for `role` (`seeding`, `inference`, `lora_train`, `ci_verify`)."""
+        if self.paused:
+            return False, "Operator paused node participation."
+        role_flags = {
+            "seeding": self.allow_seeding,
+            "inference": self.allow_inference,
+            "lora_train": self.allow_lora_train,
+            "ci_verify": self.allow_ci_verify,
+        }
+        if role not in role_flags:
+            return False, f"Unknown opportunistic role '{role}'."
+        if not role_flags[role]:
+            return False, f"Role '{role}' is disabled in operator schedule."
+        hour = time.gmtime().tm_hour if now_hour_utc is None else int(now_hour_utc) % 24
+        if not self._within_hours(hour):
+            return (
+                False,
+                f"Outside operator active UTC window ({self.active_start_hour_utc}:00-{self.active_end_hour_utc}:00).",
+            )
+        if self.require_ac_power and not on_ac_power:
+            return False, "Paused because device is on battery power (require_ac_power=true)."
+        if self.max_cpu_load_ratio is not None and cpu_load_ratio > self.max_cpu_load_ratio:
+            return (
+                False,
+                f"Yielding to user: CPU load ratio {cpu_load_ratio:.2f} exceeds cap {self.max_cpu_load_ratio:.2f}.",
+            )
+        return True, "active"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "paused": self.paused,
+            "allow_seeding": self.allow_seeding,
+            "allow_inference": self.allow_inference,
+            "allow_lora_train": self.allow_lora_train,
+            "allow_ci_verify": self.allow_ci_verify,
+            "active_start_hour_utc": self.active_start_hour_utc,
+            "active_end_hour_utc": self.active_end_hour_utc,
+            "require_ac_power": self.require_ac_power,
+            "max_cpu_load_ratio": self.max_cpu_load_ratio,
+            "max_gpu_percent": self.max_gpu_percent,
+            "max_upload_kbps": self.max_upload_kbps,
+        }
+
+    def save(self, path: Path) -> None:
+        with file_lock(path):
+            atomic_write_text(path, json.dumps(self.to_dict(), indent=2, sort_keys=True) + "\n")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> OperatorSchedulePolicy:
+        return cls(
+            paused=bool(data.get("paused", False)),
+            allow_seeding=bool(data.get("allow_seeding", True)),
+            allow_inference=bool(data.get("allow_inference", True)),
+            allow_lora_train=bool(data.get("allow_lora_train", False)),
+            allow_ci_verify=bool(data.get("allow_ci_verify", True)),
+            active_start_hour_utc=data.get("active_start_hour_utc"),
+            active_end_hour_utc=data.get("active_end_hour_utc"),
+            require_ac_power=bool(data.get("require_ac_power", False)),
+            max_cpu_load_ratio=None if data.get("max_cpu_load_ratio") is None else float(data["max_cpu_load_ratio"]),
+            max_gpu_percent=int(data.get("max_gpu_percent", 50)),
+            max_upload_kbps=None if data.get("max_upload_kbps") is None else int(data["max_upload_kbps"]),
+        )
+
+    @classmethod
+    def load(cls, path: Path) -> OperatorSchedulePolicy:
+        if not path.is_file():
+            return cls()
+        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))

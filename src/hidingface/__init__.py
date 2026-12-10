@@ -48,12 +48,21 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
+from hidingface.ci import (
+    AutoMergeResult,
+    CICheckResult,
+    DecentralizedAutoMerger,
+    UltrafastCIRunner,
+    UltrafastCIRunReport,
+    collect_repo_source_files,
+)
 from hidingface.compute import (
     ArtifactKind,
     ComputeJob,
     ComputeMeshRegistry,
     ComputeSliceOffer,
     LoraAdapterSpec,
+    OperatorSchedulePolicy,
     create_compute_offer,
     verify_compute_offer,
 )
@@ -158,6 +167,7 @@ from hidingface.vcs import (
     KeyIdentity,
     VcsCommit,
     VcsError,
+    audit_test_tree_non_vacuous,
     build_commit,
     compute_tree_root,
     scan_source_tree_for_malware,
@@ -165,7 +175,7 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 __all__ = [
     "__version__",
@@ -179,8 +189,10 @@ __all__ = [
     "ArsiTaskBoard",
     "ArsiTaskKind",
     "ArtifactKind",
+    "AutoMergeResult",
     "BehavioralTrojanProbe",
     "CIAttestation",
+    "CICheckResult",
     "ComputeJob",
     "ComputeMeshRegistry",
     "ComputeSliceOffer",
@@ -218,6 +230,8 @@ __all__ = [
     "TrainingPublisher",
     "TrojanProbeReport",
     "TrustNotary",
+    "UltrafastCIRunReport",
+    "UltrafastCIRunner",
     "VcsCommit",
     "VcsError",
     "AssuranceLevel",
@@ -231,6 +245,7 @@ __all__ = [
     "DEFAULT_CHUNK_SIZE",
     "DEFAULT_POLICY_NAME",
     "DEFAULT_USDC_CONTRACTS",
+    "DecentralizedAutoMerger",
     "EchoTestBackend",
     "ErrorCode",
     "EvmJsonRpcVerifier",
@@ -247,6 +262,7 @@ __all__ = [
     "ModelMetadata",
     "ModelStore",
     "OpenAICompatibleBackend",
+    "OperatorSchedulePolicy",
     "PaymentError",
     "PaymentRequiredError",
     "PaymentVerifier",
@@ -268,9 +284,11 @@ __all__ = [
     "TrustedIssuerRegistry",
     "UnsupportedAlgorithmError",
     "UnsupportedSchemaError",
+    "audit_test_tree_non_vacuous",
     "build_commit",
     "build_exact_model_spot_proof",
     "change_mask",
+    "collect_repo_source_files",
     "compose_policies",
     "compute_agent_bundle_root",
     "compute_merkle_root",

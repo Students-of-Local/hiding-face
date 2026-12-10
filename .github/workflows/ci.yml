@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run full test suite
+        run: pytest -v
+      - name: Validate SVG brand marks (XML and byte budgets)
+        run: |
+          python - <<'PY'
+          import re
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          budgets = {
+              "assets/brand/primary.svg": 2048,
+              "assets/brand/mono.svg": 1024,
+              "assets/brand/favicon.svg": 1024,
+          }
+          forbidden = [r"<filter\b", r"<linearGradient\b", r"<radialGradient\b", r"<text\b", r"<script\b", r"data:"]
+          for rel, max_b in budgets.items():
+              p = Path(rel)
+              raw = p.read_text(encoding="utf-8")
+              assert p.stat().st_size <= max_b, f"{rel} exceeds {max_b} bytes"
+              ET.fromstring(raw)
+              for pat in forbidden:
+                  assert not re.search(pat, raw, re.I), f"{rel} matched forbidden {pat}"
+          print("All brand SVGs validated.")
+          PY

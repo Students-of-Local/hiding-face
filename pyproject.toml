@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hiding-face"
+version = "0.1.0"
+description = "Decentralized, peer-to-peer AI model distribution framework built for adaptive TRACE Act compliance with zero PII on peers or hubs."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Donovan Baney" },
+]
+keywords = [
+  "ai",
+  "local-ai",
+  "p2p",
+  "merkle-tree",
+  "privacy",
+  "trace-act",
+  "compliance",
+  "model-distribution",
+  "ed25519",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Security :: Cryptography",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "cryptography>=42.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+]
+
+[project.scripts]
+hidingface = "hidingface.cli:main"
+hf-hide = "hidingface.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Students-of-Local/hiding-face"
+Repository = "https://github.com/Students-of-Local/hiding-face"
+Issues = "https://github.com/Students-of-Local/hiding-face/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hidingface"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"policy" = "hidingface/_policies"
+"assets/brand" = "hidingface/_brand"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

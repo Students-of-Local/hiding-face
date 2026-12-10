@@ -1,0 +1,47 @@
+{
+  "policy_id": "strict-zero-trust-2026",
+  "version": "1.0.0",
+  "title": "Strict Enterprise Zero-Trust Model Governance",
+  "effective_date": "2026-12-10",
+  "source_reference": "Organization policy requiring blinded attestation above 1B parameters",
+  "fail_closed_on_missing_metadata": true,
+  "require_attestation_for_covered_upload": true,
+  "require_attestation_for_covered_download": true,
+  "block_unsafe_weight_formats": true,
+  "allowed_weight_extensions": [
+    ".gguf",
+    ".safetensors",
+    ".onnx",
+    ".json",
+    ".txt",
+    ".md"
+  ],
+  "blocked_weight_extensions": [
+    ".pkl",
+    ".pickle",
+    ".pt",
+    ".pth",
+    ".ckpt",
+    ".bin",
+    ".joblib",
+    ".dill"
+  ],
+  "covered_origin_countries": [
+    "CN",
+    "IR",
+    "KP",
+    "RU"
+  ],
+  "covered_categories": [
+    "offensive_cyber",
+    "autonomous_exploitation",
+    "frontier_dual_use",
+    "autonomous_agent"
+  ],
+  "frontier_thresholds": {
+    "min_parameters_billions": 1.0,
+    "min_training_flops_exponent": 23.0
+  },
+  "minimum_assurance_level": "kyc_l2",
+  "max_attestation_ttl_seconds": 3600
+}

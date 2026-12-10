@@ -1,0 +1,647 @@
+"""Decentralized Peer-to-Peer (P2P) swarm transport for Hiding Face.
+
+Features:
+- Content-addressed chunk serving over async HTTP/1.1 with wire-level TRACE Act
+  compliance gating (403 on covered models without a valid zero-PII CAT).
+- Multi-peer parallel chunk downloading with per-chunk SHA-256 verification,
+  automatic quarantine of corrupt/malicious peers, and transparent failover.
+- Decentralized Peer Exchange (PEX) via `/v1/peers` plus optional UDP LAN
+  discovery so nodes find peers without any central server.
+- Built-in RFC 1928 SOCKS5h client (`socks5h://127.0.0.1:9050`) for Tor/proxy
+  routing with remote DNS resolution and zero third-party dependencies.
+- Zero PII or IP-to-identity logging in compliance receipts.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from hidingface.attestation import (
+    AttestationError,
+    ReceiptLedger,
+    TrustedIssuerRegistry,
+    decode_token_header,
+    encode_token_header,
+    verify_attestation_token,
+)
+from hidingface.policy import PolicyRulepack, evaluate_manifest
+from hidingface.security import SecurityError, validate_peer_url, validate_sha256
+from hidingface.store import ModelStore
+from hidingface.types import (
+    ComplianceAttestationToken,
+    ComplianceTier,
+    ModelManifest,
+    TransferAction,
+)
+
+MAX_HTTP_HEADER_BYTES = 16 * 1024
+MAX_HTTP_BODY_BYTES = 68 * 1024 * 1024
+LAN_DISCOVERY_PORT = 44775
+LAN_DISCOVERY_MAGIC = b"HIDINGFACE_PEX_V1"
+
+
+class SwarmError(RuntimeError):
+    """Raised when P2P transfer or peer compliance handshake fails."""
+
+
+class ComplianceDeniedError(SwarmError):
+    """Raised when a peer denies a transfer due to missing/invalid compliance attestation."""
+
+
+@dataclass
+class PullReport:
+    model_id: str
+    merkle_root: str
+    output_dir: Path
+    total_chunks: int
+    downloaded_chunks: int
+    cached_chunks: int
+    peers_used: list[str] = field(default_factory=list)
+    quarantined_peers: list[str] = field(default_factory=list)
+    tier: ComplianceTier = ComplianceTier.OPEN
+
+
+async def _open_connection_with_optional_socks5(
+    host: str,
+    port: int,
+    proxy_url: str | None = None,
+    timeout: float = 15.0,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open TCP stream directly or via RFC 1928 SOCKS5h (remote DNS, Tor-ready)."""
+    if not proxy_url:
+        return await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+
+    parsed = urlparse(proxy_url)
+    if parsed.scheme not in ("socks5", "socks5h"):
+        raise SecurityError(f"Unsupported proxy scheme '{parsed.scheme}'; expected socks5h://host:port.")
+    if not parsed.hostname or not parsed.port:
+        raise SecurityError(f"Invalid SOCKS5 proxy URL '{proxy_url}'.")
+
+    reader, writer = await asyncio.wait_for(
+        asyncio.open_connection(parsed.hostname, parsed.port), timeout=timeout
+    )
+    try:
+        # SOCKS5 greeting: version 5, 1 auth method (0x00 = no auth)
+        writer.write(b"\x05\x01\x00")
+        await writer.drain()
+        resp = await asyncio.wait_for(reader.readexactly(2), timeout=timeout)
+        if resp != b"\x05\x00":
+            raise SwarmError(f"SOCKS5 proxy rejected no-auth handshake: {resp!r}")
+
+        host_bytes = host.encode("utf-8")
+        if len(host_bytes) > 255:
+            raise SecurityError("Target hostname exceeds SOCKS5 255-byte limit.")
+        # CONNECT with ATYP=0x03 (domain name resolved remotely by proxy/Tor)
+        req = b"\x05\x01\x00\x03" + bytes([len(host_bytes)]) + host_bytes + struct.pack("!H", port)
+        writer.write(req)
+        await writer.drain()
+
+        reply_head = await asyncio.wait_for(reader.readexactly(4), timeout=timeout)
+        if reply_head[0] != 5 or reply_head[1] != 0:
+            raise SwarmError(f"SOCKS5 CONNECT failed with reply code {reply_head[1]}.")
+        atyp = reply_head[3]
+        if atyp == 1:  # IPv4
+            await asyncio.wait_for(reader.readexactly(6), timeout=timeout)
+        elif atyp == 3:  # Domain
+            ln = (await asyncio.wait_for(reader.readexactly(1), timeout=timeout))[0]
+            await asyncio.wait_for(reader.readexactly(ln + 2), timeout=timeout)
+        elif atyp == 4:  # IPv6
+            await asyncio.wait_for(reader.readexactly(18), timeout=timeout)
+        else:
+            raise SwarmError(f"SOCKS5 proxy returned unknown address type {atyp}.")
+        return reader, writer
+    except Exception:
+        writer.close()
+        await writer.wait_closed()
+        raise
+
+
+async def _http_get(
+    peer_url: str,
+    path: str,
+    headers: dict[str, str] | None = None,
+    proxy_url: str | None = None,
+    timeout: float = 15.0,
+) -> tuple[int, dict[str, str], bytes]:
+    clean_base = validate_peer_url(peer_url)
+    parsed = urlparse(clean_base)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    full_path = f"{parsed.path}{path}"
+
+    reader, writer = await _open_connection_with_optional_socks5(host, port, proxy_url=proxy_url, timeout=timeout)
+    try:
+        req_headers = {
+            "Host": parsed.netloc,
+            "Connection": "close",
+            "User-Agent": "HidingFace-Swarm/0.1",
+        }
+        if headers:
+            req_headers.update(headers)
+        lines = [f"GET {full_path} HTTP/1.1"] + [f"{k}: {v}" for k, v in req_headers.items()] + ["", ""]
+        writer.write("\r\n".join(lines).encode("ascii"))
+        await writer.drain()
+
+        raw_headers = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=timeout)
+        if len(raw_headers) > MAX_HTTP_HEADER_BYTES:
+            raise SwarmError("Peer response headers exceeded safety limit.")
+        header_lines = raw_headers[:-4].decode("iso-8859-1").split("\r\n")
+        status_parts = header_lines[0].split(" ", 2)
+        if len(status_parts) < 2:
+            raise SwarmError("Malformed HTTP status line from peer.")
+        status_code = int(status_parts[1])
+        resp_headers: dict[str, str] = {}
+        for line in header_lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                resp_headers[k.strip().lower()] = v.strip()
+
+        content_len = resp_headers.get("content-length")
+        if content_len is not None:
+            length = int(content_len)
+            if length > MAX_HTTP_BODY_BYTES:
+                raise SwarmError("Peer response body exceeds safety cap.")
+            body = await asyncio.wait_for(reader.readexactly(length), timeout=timeout)
+        else:
+            body = await asyncio.wait_for(reader.read(MAX_HTTP_BODY_BYTES + 1), timeout=timeout)
+            if len(body) > MAX_HTTP_BODY_BYTES:
+                raise SwarmError("Peer response body exceeds safety cap.")
+        return status_code, resp_headers, body
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+class SwarmNode:
+    """Async decentralized P2P node serving content-addressed chunks and manifests."""
+
+    def __init__(
+        self,
+        store: ModelStore,
+        policy: PolicyRulepack,
+        trusted_issuers: TrustedIssuerRegistry | None = None,
+        ledger: ReceiptLedger | None = None,
+        known_peers: list[str] | None = None,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        advertise_url: str | None = None,
+        corrupt_chunk_sha: str | None = None,  # test-only fault injection hook
+    ) -> None:
+        self.store = store
+        self.policy = policy
+        self.trusted_issuers = trusted_issuers or TrustedIssuerRegistry()
+        self.ledger = ledger or ReceiptLedger(store.state_dir / "receipts.jsonl")
+        self.host = host
+        self.port = port
+        self._advertise_url = advertise_url
+        self._corrupt_chunk_sha = corrupt_chunk_sha
+        self._known_peers: set[str] = {validate_peer_url(p) for p in (known_peers or [])}
+        self._server: asyncio.AbstractServer | None = None
+        self.stats = {
+            "chunks_served": 0,
+            "manifests_served": 0,
+            "compliance_denials": 0,
+            "attested_transfers": 0,
+        }
+
+    @property
+    def url(self) -> str:
+        if self._advertise_url:
+            return self._advertise_url
+        return f"http://{self.host}:{self.port}"
+
+    def add_peer(self, peer_url: str) -> None:
+        cleaned = validate_peer_url(peer_url)
+        if cleaned != self.url:
+            self._known_peers.add(cleaned)
+
+    async def start(self) -> str:
+        self._server = await asyncio.start_server(self._handle_client, self.host, self.port)
+        sockets = self._server.sockets
+        if sockets:
+            self.port = sockets[0].getsockname()[1]
+        return self.url
+
+    async def stop(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+            self._server = None
+
+    async def _send_response(
+        self,
+        writer: asyncio.StreamWriter,
+        status: int,
+        reason: str,
+        body: bytes,
+        content_type: str = "application/json",
+    ) -> None:
+        headers = (
+            f"HTTP/1.1 {status} {reason}\r\n"
+            f"Content-Type: {content_type}\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Cache-Control: no-store\r\n"
+            "Connection: close\r\n"
+            "\r\n"
+        ).encode("ascii")
+        writer.write(headers + body)
+        await writer.drain()
+
+    async def _send_json(self, writer: asyncio.StreamWriter, status: int, reason: str, obj: Any) -> None:
+        body = json.dumps(obj, sort_keys=True).encode("utf-8")
+        await self._send_response(writer, status, reason, body, content_type="application/json")
+
+    def _find_manifest_containing_chunk(self, merkle_root: str, chunk_sha: str) -> ModelManifest | None:
+        try:
+            manifest = self.store.get_manifest(merkle_root)
+        except FileNotFoundError:
+            return None
+        for entry in manifest.files:
+            for c in entry.chunks:
+                if c.sha256 == chunk_sha:
+                    return manifest
+        return None
+
+    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            raw = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=10.0)
+            if len(raw) > MAX_HTTP_HEADER_BYTES:
+                await self._send_json(writer, 431, "Headers Too Large", {"error": "HEADERS_TOO_LARGE"})
+                return
+            lines = raw[:-4].decode("iso-8859-1").split("\r\n")
+            parts = lines[0].split(" ")
+            if len(parts) < 2:
+                await self._send_json(writer, 400, "Bad Request", {"error": "MALFORMED_REQUEST"})
+                return
+            method, path = parts[0].upper(), parts[1].split("?", 1)[0]
+            headers: dict[str, str] = {}
+            for line in lines[1:]:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    headers[k.strip().lower()] = v.strip()
+
+            if method != "GET":
+                await self._send_json(writer, 405, "Method Not Allowed", {"error": "METHOD_NOT_ALLOWED"})
+                return
+
+            if path == "/v1/health":
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "status": "ok",
+                        "policy_id": self.policy.policy_id,
+                        "models": len(self.store.list_manifests()),
+                        "peers": len(self._known_peers),
+                        "zero_pii_logging": True,
+                    },
+                )
+                return
+
+            if path == "/v1/peers":
+                await self._send_json(writer, 200, "OK", {"peers": sorted(self._known_peers)})
+                return
+
+            if path == "/v1/models":
+                catalog = []
+                for m in self.store.list_manifests():
+                    decision = evaluate_manifest(m, self.policy, TransferAction.DOWNLOAD)
+                    catalog.append(
+                        {
+                            "model_id": m.metadata.model_id,
+                            "version": m.metadata.version,
+                            "merkle_root": m.merkle_root,
+                            "total_bytes": m.total_bytes,
+                            "total_chunks": m.total_chunks,
+                            "tier": decision.tier.value,
+                            "attestation_required": decision.attestation_required,
+                        }
+                    )
+                await self._send_json(writer, 200, "OK", {"policy_id": self.policy.policy_id, "models": catalog})
+                return
+
+            if path.startswith("/v1/manifests/"):
+                ref = path.removeprefix("/v1/manifests/")
+                try:
+                    manifest = self.store.get_manifest(ref)
+                except FileNotFoundError:
+                    await self._send_json(writer, 404, "Not Found", {"error": "MANIFEST_NOT_FOUND"})
+                    return
+                self.stats["manifests_served"] += 1
+                await self._send_json(writer, 200, "OK", manifest.to_dict())
+                return
+
+            if path.startswith("/v1/chunks/"):
+                rest = path.removeprefix("/v1/chunks/").split("/")
+                if len(rest) != 2:
+                    await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_CHUNK_ROUTE"})
+                    return
+                merkle_root, chunk_sha = rest[0], rest[1]
+                try:
+                    merkle_root = validate_sha256(merkle_root)
+                    chunk_sha = validate_sha256(chunk_sha)
+                except SecurityError as exc:
+                    await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
+                    return
+
+                manifest = self._find_manifest_containing_chunk(merkle_root, chunk_sha)
+                if manifest is None:
+                    await self._send_json(writer, 404, "Not Found", {"error": "CHUNK_NOT_IN_MANIFEST"})
+                    return
+
+                decision = evaluate_manifest(manifest, self.policy, TransferAction.DOWNLOAD)
+                if not decision.allowed:
+                    self.stats["compliance_denials"] += 1
+                    self.ledger.append(
+                        action=TransferAction.DOWNLOAD,
+                        model_id=manifest.metadata.model_id,
+                        merkle_root=manifest.merkle_root,
+                        policy_id=self.policy.policy_id,
+                        tier=decision.tier,
+                        outcome="denied_policy_blocked",
+                    )
+                    await self._send_json(
+                        writer,
+                        403,
+                        "Forbidden",
+                        {
+                            "error": "POLICY_BLOCKED",
+                            "policy_id": self.policy.policy_id,
+                            "reasons": list(decision.reasons),
+                        },
+                    )
+                    return
+
+                token: ComplianceAttestationToken | None = None
+                if decision.attestation_required:
+                    raw_hdr = headers.get("x-hf-attestation", "").strip()
+                    if not raw_hdr:
+                        self.stats["compliance_denials"] += 1
+                        self.ledger.append(
+                            action=TransferAction.DOWNLOAD,
+                            model_id=manifest.metadata.model_id,
+                            merkle_root=manifest.merkle_root,
+                            policy_id=self.policy.policy_id,
+                            tier=decision.tier,
+                            outcome="denied_missing_attestation",
+                        )
+                        await self._send_json(
+                            writer,
+                            403,
+                            "Forbidden",
+                            {
+                                "error": "COMPLIANCE_ATTESTATION_REQUIRED",
+                                "policy_id": self.policy.policy_id,
+                                "minimum_assurance": decision.minimum_assurance.value,
+                                "reasons": list(decision.reasons),
+                            },
+                        )
+                        return
+                    try:
+                        token = decode_token_header(raw_hdr)
+                        verify_attestation_token(
+                            token=token,
+                            registry=self.trusted_issuers,
+                            required_action=TransferAction.DOWNLOAD,
+                            minimum_assurance=decision.minimum_assurance,
+                            max_ttl_seconds=self.policy.max_attestation_ttl_seconds,
+                        )
+                    except AttestationError as exc:
+                        self.stats["compliance_denials"] += 1
+                        self.ledger.append(
+                            action=TransferAction.DOWNLOAD,
+                            model_id=manifest.metadata.model_id,
+                            merkle_root=manifest.merkle_root,
+                            policy_id=self.policy.policy_id,
+                            tier=decision.tier,
+                            outcome="denied_invalid_attestation",
+                        )
+                        await self._send_json(
+                            writer,
+                            403,
+                            "Forbidden",
+                            {"error": "ATTESTATION_INVALID", "detail": str(exc)},
+                        )
+                        return
+
+                    self.stats["attested_transfers"] += 1
+                    self.ledger.append(
+                        action=TransferAction.DOWNLOAD,
+                        model_id=manifest.metadata.model_id,
+                        merkle_root=manifest.merkle_root,
+                        policy_id=self.policy.policy_id,
+                        tier=decision.tier,
+                        outcome="allowed_attested",
+                        token=token,
+                    )
+
+                try:
+                    data = self.store.get_chunk(chunk_sha)
+                except FileNotFoundError:
+                    await self._send_json(writer, 404, "Not Found", {"error": "CHUNK_MISSING"})
+                    return
+
+                if self._corrupt_chunk_sha and chunk_sha == self._corrupt_chunk_sha and len(data) > 0:
+                    data = bytes([data[0] ^ 0xFF]) + data[1:]
+
+                self.stats["chunks_served"] += 1
+                await self._send_response(writer, 200, "OK", data, content_type="application/octet-stream")
+                return
+
+            await self._send_json(writer, 404, "Not Found", {"error": "ROUTE_NOT_FOUND"})
+        except asyncio.TimeoutError:
+            pass
+        except Exception:
+            try:
+                await self._send_json(writer, 500, "Internal Error", {"error": "INTERNAL_ERROR"})
+            except Exception:
+                pass
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+
+class SwarmClient:
+    """Multi-peer P2P downloader with PEX, Merkle verification, and peer quarantine."""
+
+    def __init__(
+        self,
+        store: ModelStore,
+        policy: PolicyRulepack,
+        proxy_url: str | None = None,
+        concurrency: int = 4,
+    ) -> None:
+        self.store = store
+        self.policy = policy
+        self.proxy_url = proxy_url
+        self.concurrency = max(1, concurrency)
+
+    async def discover_peers(self, seed_peers: list[str]) -> list[str]:
+        """Expand seed peers via Peer Exchange (/v1/peers) with zero central tracker."""
+        seen: list[str] = []
+        seen_set: set[str] = set()
+        for p in seed_peers:
+            clean = validate_peer_url(p)
+            if clean not in seen_set:
+                seen.append(clean)
+                seen_set.add(clean)
+
+        for peer in list(seen):
+            try:
+                status, _, body = await _http_get(peer, "/v1/peers", proxy_url=self.proxy_url, timeout=5.0)
+                if status == 200:
+                    data = json.loads(body.decode("utf-8"))
+                    for extra in data.get("peers", []):
+                        try:
+                            clean_extra = validate_peer_url(str(extra))
+                            if clean_extra not in seen_set:
+                                seen.append(clean_extra)
+                                seen_set.add(clean_extra)
+                        except SecurityError:
+                            continue
+            except Exception:
+                continue
+        return seen
+
+    async def fetch_manifest(self, ref: str, peers: list[str]) -> ModelManifest:
+        last_err = "no peers responded"
+        for peer in peers:
+            try:
+                status, _, body = await _http_get(
+                    peer, f"/v1/manifests/{ref}", proxy_url=self.proxy_url, timeout=10.0
+                )
+                if status == 200:
+                    manifest = ModelManifest.from_dict(json.loads(body.decode("utf-8")))
+                    ok, errors = self.store.verify_manifest(manifest, check_chunks_present=False)
+                    if not ok:
+                        last_err = f"peer {peer} served invalid manifest: {'; '.join(errors)}"
+                        continue
+                    self.store.save_manifest(manifest)
+                    return manifest
+                last_err = f"peer {peer} returned HTTP {status}"
+            except Exception as exc:
+                last_err = f"peer {peer} error: {exc}"
+        raise SwarmError(f"Could not fetch verified manifest '{ref}' from swarm: {last_err}")
+
+    async def pull_model(
+        self,
+        ref: str,
+        seed_peers: list[str],
+        attestation: ComplianceAttestationToken | None = None,
+        output_dir: Path | None = None,
+        manifest_override: ModelManifest | None = None,
+    ) -> PullReport:
+        if not seed_peers:
+            raise SwarmError("At least one seed peer URL is required to pull from the P2P swarm.")
+
+        peers = await self.discover_peers(seed_peers)
+        manifest = manifest_override or await self.fetch_manifest(ref, peers)
+
+        decision = evaluate_manifest(manifest, self.policy, TransferAction.DOWNLOAD)
+        if not decision.allowed:
+            raise ComplianceDeniedError(
+                f"Local policy '{self.policy.policy_id}' blocks model '{manifest.metadata.model_id}': "
+                + "; ".join(decision.reasons)
+            )
+        if decision.attestation_required and attestation is None:
+            raise ComplianceDeniedError(
+                f"Model '{manifest.metadata.model_id}' is classified as '{decision.tier.value}' under policy "
+                f"'{self.policy.policy_id}' and requires a valid ComplianceAttestationToken (minimum assurance: "
+                f"{decision.minimum_assurance.value})."
+            )
+
+        req_headers: dict[str, str] = {}
+        if attestation is not None:
+            req_headers["X-HF-Attestation"] = encode_token_header(attestation)
+
+        all_chunks = [c for entry in manifest.files for c in entry.chunks]
+        missing = [c for c in all_chunks if not self.store.has_chunk(c.sha256)]
+        cached_count = len(all_chunks) - len(missing)
+
+        quarantined: set[str] = set()
+        used_peers: set[str] = set()
+        sem = asyncio.Semaphore(self.concurrency)
+
+        async def _download_one(chunk_idx: int, chunk_sha: str, expected_size: int) -> None:
+            async with sem:
+                active_peers = [p for p in peers if p not in quarantined]
+                if not active_peers:
+                    raise SwarmError("All peers were quarantined after serving corrupted or invalid data.")
+                # Round-robin starting peer across parallel chunks for true multi-peer striping
+                rotated = active_peers[chunk_idx % len(active_peers) :] + active_peers[: chunk_idx % len(active_peers)]
+                last_error: Exception | None = None
+                for peer in rotated:
+                    if peer in quarantined:
+                        continue
+                    try:
+                        status, _, body = await _http_get(
+                            peer,
+                            f"/v1/chunks/{manifest.merkle_root}/{chunk_sha}",
+                            headers=req_headers,
+                            proxy_url=self.proxy_url,
+                            timeout=20.0,
+                        )
+                        if status == 403:
+                            detail = body.decode("utf-8", errors="replace")
+                            raise ComplianceDeniedError(f"Peer {peer} denied covered model transfer (403): {detail}")
+                        if status != 200:
+                            last_error = SwarmError(f"Peer {peer} returned HTTP {status} for chunk {chunk_sha[:12]}")
+                            continue
+                        if len(body) != expected_size:
+                            quarantined.add(peer)
+                            last_error = SecurityError(
+                                f"Peer {peer} sent wrong size for chunk {chunk_sha[:12]} ({len(body)} != {expected_size})"
+                            )
+                            continue
+                        try:
+                            self.store.put_chunk(body, expected_sha256=chunk_sha)
+                        except SecurityError as exc:
+                            quarantined.add(peer)
+                            last_error = exc
+                            continue
+                        used_peers.add(peer)
+                        return
+                    except ComplianceDeniedError:
+                        raise
+                    except Exception as exc:
+                        last_error = exc
+                        continue
+                raise SwarmError(f"Failed to fetch verified chunk {chunk_sha[:12]}: {last_error}")
+
+        await asyncio.gather(*(_download_one(i, c.sha256, c.size) for i, c in enumerate(missing)))
+        out_path = self.store.assemble_model(manifest, output_dir=output_dir)
+
+        return PullReport(
+            model_id=manifest.metadata.model_id,
+            merkle_root=manifest.merkle_root,
+            output_dir=out_path,
+            total_chunks=len(all_chunks),
+            downloaded_chunks=len(missing),
+            cached_chunks=cached_count,
+            peers_used=sorted(used_peers),
+            quarantined_peers=sorted(quarantined),
+            tier=decision.tier,
+        )
+
+
+def broadcast_lan_presence(node_url: str, port: int = LAN_DISCOVERY_PORT) -> None:
+    """Broadcast a lightweight UDP LAN presence announcement for local-network P2P swarms."""
+    payload = LAN_DISCOVERY_MAGIC + b"|" + validate_peer_url(node_url).encode("utf-8")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.sendto(payload, ("255.255.255.255", port))

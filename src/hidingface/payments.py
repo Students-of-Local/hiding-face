@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from hidingface._io import append_jsonl_durable, file_lock
 from hidingface.crypto import KeyPair, canonical_json_bytes, sign_payload, verify_payload
 from hidingface.security import SecurityError, validate_peer_url
 
@@ -372,13 +373,19 @@ class SpentPaymentStore:
             return replay_key in self._seen
 
     def mark_spent(self, replay_key: str, invoice_id: str) -> None:
-        with self._lock:
-            if replay_key in self._seen:
-                raise PaymentError(f"Payment '{replay_key}' has already been redeemed (replay rejected).")
-            self._seen.add(replay_key)
-            entry = {"replay_key": replay_key, "invoice_id": invoice_id, "redeemed_at": int(time.time())}
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(entry, sort_keys=True) + "\n")
+        with file_lock(self.path):
+            with self._lock:
+                # Re-read any entries appended by sibling processes before committing
+                if self.path.is_file():
+                    for line in self.path.read_text(encoding="utf-8").splitlines():
+                        line = line.strip()
+                        if line:
+                            self._seen.add(json.loads(line)["replay_key"])
+                if replay_key in self._seen:
+                    raise PaymentError(f"Payment '{replay_key}' has already been redeemed (replay rejected).")
+                self._seen.add(replay_key)
+                entry = {"replay_key": replay_key, "invoice_id": invoice_id, "redeemed_at": int(time.time())}
+                append_jsonl_durable(self.path, entry)
 
 
 class PaymentVerifier(Protocol):

@@ -120,16 +120,20 @@ See runnable examples in [examples/p2p_paid_inference.py](examples/p2p_paid_infe
 
 ## Documentation
 
+- [Wire Protocol Specification (v1)](docs/PROTOCOL.md): Versioned HTTP routes, headers, Merkle math, EIP-681 invoices, and error codes for polyglot clients.
 - [Architecture](docs/ARCHITECTURE.md): Merkle chunking, wire protocol, and zero-PII attestation flow.
 - [P2P Inference & Crypto Payments](docs/INFERENCE.md): HTTP 402 settlement, EIP-681 Rainbow Wallet URIs, ETH/USDC JSON-RPC verification, and replay defense.
 - [Compliance Model](docs/COMPLIANCE.md): Proposed TRACE Act (H.R. 11301) scope and adaptive JSON policy packs.
 - [Legal, Constitutional, and Relay Notes](docs/LEGAL-AND-RELAYS.md): First, Fourth, and Fifth Amendment framing, debrid/caching relay boundaries, non-custodial FinCEN boundaries, and trademark independence.
+- [Architecture Decision Records](docs/adr/): Recorded rationale for decoupled attestations, safe Merkle swarms, and non-custodial HTTP 402 settlement.
 - [Decentralization](docs/DECENTRALIZATION.md): Peer Exchange (PEX), Tor/SOCKS5h routing, and multi-forge git mirroring via `scripts/mirror_repo.sh`.
 - [Security Policy](SECURITY.md): Vulnerability reporting, defense boundaries, and threat-model limits.
 
 ## Support Hiding Face
 
-Hiding Face is free, MIT-licensed open-source software with no venture funding or paywalls. Support development via Ethereum or any EVM network (ETH, USDC, Base, Arbitrum, Optimism, Polygon; compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet):
+Voluntary crypto donations to the address below are used **solely for the legal maintenance, compliance policy tracking, and open-source software upkeep of the Hiding Face framework**. Donations do not purchase hosted models, relay capacity, inference compute, or special access, and Hiding Face operates no hosted infrastructure.
+
+Accepted on Ethereum and EVM-compatible networks (ETH, USDC, Base, Arbitrum, Optimism, Polygon; compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet):
 
 ```text
 0x243eeB1ae280044bcAA675185f1907477dfFd6a5

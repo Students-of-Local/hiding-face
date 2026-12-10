@@ -555,9 +555,9 @@ def _render_html() -> str:
           <p>Serve local llama-server, Ollama, or vLLM backends over HTTP 402 with EIP-681 wallet URIs, on-chain JSON-RPC verification, and replay protection.</p>
         </div>
       </div>
-      <div class="donate-row" aria-label="Support Hiding Face via crypto">
+      <div class="donate-row" aria-label="Voluntary donations for framework legal maintenance">
         <div>
-          <p style="margin: 0 0 4px;">Support independent development (ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
+          <p style="margin: 0 0 4px;">Voluntary donations strictly for legal maintenance and open-source upkeep of the Hiding Face framework (no hosted models or services; ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
           <span class="donate-addr" id="donate-addr">{DONATION_EVM_ADDRESS}</span>
         </div>
         <div class="hero-actions">

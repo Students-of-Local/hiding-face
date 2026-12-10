@@ -12,6 +12,7 @@ import os
 import time
 from pathlib import Path
 
+from hidingface._io import atomic_write_bytes, atomic_write_text
 from hidingface.crypto import (
     KeyPair,
     compute_merkle_root,
@@ -73,10 +74,7 @@ class ModelStore:
         dest = self.chunk_path(actual)
         if dest.is_file():
             return actual
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f".{actual}.{os.getpid()}.tmp")
-        tmp.write_bytes(data)
-        tmp.replace(dest)
+        atomic_write_bytes(dest, data)
         return actual
 
     def get_chunk(self, sha256: str) -> bytes:
@@ -98,9 +96,7 @@ class ModelStore:
         for entry in manifest.files:
             sanitize_relative_path(entry.path)
         dest = self.manifest_path(manifest.merkle_root)
-        tmp = dest.with_suffix(".tmp")
-        tmp.write_text(json.dumps(manifest.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        tmp.replace(dest)
+        atomic_write_text(dest, json.dumps(manifest.to_dict(), indent=2, sort_keys=True) + "\n")
         return dest
 
     def get_manifest(self, ref: str) -> ModelManifest:

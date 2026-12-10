@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from hidingface._io import append_jsonl_durable, atomic_write_text, file_lock
 from hidingface.crypto import (
     KeyPair,
     canonical_json_bytes,
@@ -107,11 +108,9 @@ class TrustedIssuerRegistry:
         return sorted(self._keys.values(), key=lambda k: (k.issuer_id, k.key_id))
 
     def save(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"trusted_issuers": [k.to_dict() for k in self.list_keys()]}
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path)
+        with file_lock(path):
+            atomic_write_text(path, json.dumps(payload, indent=2) + "\n")
 
     @classmethod
     def load(cls, path: Path) -> TrustedIssuerRegistry:
@@ -287,43 +286,43 @@ class ReceiptLedger:
         token: ComplianceAttestationToken | None = None,
         now: int | None = None,
     ) -> ComplianceReceipt:
-        existing = self._read_all_raw()
-        prev_hash = existing[-1].entry_hash if existing else GENESIS_HASH
-        ts = int(time.time()) if now is None else int(now)
-        receipt_id = f"rcpt_{secrets.token_hex(12)}"
-        body = {
-            "receipt_id": receipt_id,
-            "timestamp": ts,
-            "action": action.value,
-            "model_id": model_id,
-            "merkle_root": merkle_root,
-            "policy_id": policy_id,
-            "tier": tier.value,
-            "outcome": outcome,
-            "token_id": token.token_id if token else None,
-            "issuer_id": token.issuer_id if token else None,
-            "subject_commitment": token.subject_commitment if token else None,
-            "prev_hash": prev_hash,
-        }
-        entry_hash = self._compute_entry_hash(body)
-        receipt = ComplianceReceipt(
-            receipt_id=receipt_id,
-            timestamp=ts,
-            action=action,
-            model_id=model_id,
-            merkle_root=merkle_root,
-            policy_id=policy_id,
-            tier=tier,
-            outcome=outcome,
-            token_id=token.token_id if token else None,
-            issuer_id=token.issuer_id if token else None,
-            subject_commitment=token.subject_commitment if token else None,
-            prev_hash=prev_hash,
-            entry_hash=entry_hash,
-        )
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(receipt.to_dict(), sort_keys=True) + "\n")
-        return receipt
+        with file_lock(self.path):
+            existing = self._read_all_raw()
+            prev_hash = existing[-1].entry_hash if existing else GENESIS_HASH
+            ts = int(time.time()) if now is None else int(now)
+            receipt_id = f"rcpt_{secrets.token_hex(12)}"
+            body = {
+                "receipt_id": receipt_id,
+                "timestamp": ts,
+                "action": action.value,
+                "model_id": model_id,
+                "merkle_root": merkle_root,
+                "policy_id": policy_id,
+                "tier": tier.value,
+                "outcome": outcome,
+                "token_id": token.token_id if token else None,
+                "issuer_id": token.issuer_id if token else None,
+                "subject_commitment": token.subject_commitment if token else None,
+                "prev_hash": prev_hash,
+            }
+            entry_hash = self._compute_entry_hash(body)
+            receipt = ComplianceReceipt(
+                receipt_id=receipt_id,
+                timestamp=ts,
+                action=action,
+                model_id=model_id,
+                merkle_root=merkle_root,
+                policy_id=policy_id,
+                tier=tier,
+                outcome=outcome,
+                token_id=token.token_id if token else None,
+                issuer_id=token.issuer_id if token else None,
+                subject_commitment=token.subject_commitment if token else None,
+                prev_hash=prev_hash,
+                entry_hash=entry_hash,
+            )
+            append_jsonl_durable(self.path, receipt.to_dict())
+            return receipt
 
     def verify_chain(self) -> tuple[bool, str]:
         receipts = self._read_all_raw()

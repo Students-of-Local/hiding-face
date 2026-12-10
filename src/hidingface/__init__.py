@@ -68,20 +68,23 @@ from hidingface.security import SecurityError, inspect_weight_file_safety
 from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore, default_data_dir
 from hidingface.swarm import ComplianceDeniedError, PullReport, SwarmClient, SwarmError, SwarmNode
 from hidingface.types import (
+    PROTOCOL_VERSION,
     AssuranceLevel,
     ComplianceAttestationToken,
     ComplianceReceipt,
     ComplianceTier,
+    ErrorCode,
     ModelManifest,
     ModelMetadata,
     PolicyDecision,
     TransferAction,
 )
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
+    "PROTOCOL_VERSION",
     "AssuranceLevel",
     "AttestationError",
     "AttestationProvider",
@@ -94,6 +97,7 @@ __all__ = [
     "DEFAULT_POLICY_NAME",
     "DEFAULT_USDC_CONTRACTS",
     "EchoTestBackend",
+    "ErrorCode",
     "EvmJsonRpcVerifier",
     "InferenceBackend",
     "InferenceClient",

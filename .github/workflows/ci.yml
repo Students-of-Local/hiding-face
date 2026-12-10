@@ -26,7 +26,15 @@ jobs:
           pip install -e ".[dev]"
       - name: Run full test suite
         run: pytest -v
-      - name: Validate SVG brand marks (XML and byte budgets)
+      - name: Run runnable framework examples
+        run: |
+          python examples/p2p_paid_inference.py
+          python examples/custom_backend.py
+      - name: CLI smoke check
+        run: |
+          hidingface policy list
+          hidingface donate --json
+      - name: Validate SVG brand marks and docs hygiene
         run: |
           python - <<'PY'
           import re
@@ -46,5 +54,11 @@ jobs:
               ET.fromstring(raw)
               for pat in forbidden:
                   assert not re.search(pat, raw, re.I), f"{rel} matched forbidden {pat}"
-          print("All brand SVGs validated.")
+
+          for md in list(Path(".").glob("*.md")) + list(Path("docs").rglob("*.md")):
+              text = md.read_text(encoding="utf-8")
+              assert "\u2014" not in text and "\u2013" not in text, f"Em/en dash found in {md}"
+
+          assert Path("src/hidingface/py.typed").is_file()
+          print("All brand SVGs, py.typed marker, and docs hygiene checks passed.")
           PY

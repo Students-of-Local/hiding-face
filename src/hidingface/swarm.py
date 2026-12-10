@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from hidingface._io import decode_chunked_body
 from hidingface.attestation import (
     AttestationError,
     ReceiptLedger,
@@ -184,9 +185,13 @@ async def _http_get(
                 raise SwarmError("Peer response body exceeds safety cap.")
             body = await asyncio.wait_for(reader.readexactly(length), timeout=timeout)
         else:
-            body = await asyncio.wait_for(reader.read(MAX_HTTP_BODY_BYTES + 1), timeout=timeout)
-            if len(body) > MAX_HTTP_BODY_BYTES:
+            raw_body = await asyncio.wait_for(reader.read(MAX_HTTP_BODY_BYTES + 1), timeout=timeout)
+            if len(raw_body) > MAX_HTTP_BODY_BYTES:
                 raise SwarmError("Peer response body exceeds safety cap.")
+            if "chunked" in resp_headers.get("transfer-encoding", "").lower():
+                body = decode_chunked_body(raw_body, MAX_HTTP_BODY_BYTES)
+            else:
+                body = raw_body
         return status_code, resp_headers, body
     finally:
         writer.close()
@@ -264,6 +269,7 @@ class SwarmNode:
             f"HTTP/1.1 {status} {reason}\r\n"
             f"Content-Type: {content_type}\r\n"
             f"Content-Length: {len(body)}\r\n"
+            "X-HidingFace-Protocol: 1\r\n"
             "X-Content-Type-Options: nosniff\r\n"
             "Cache-Control: no-store\r\n"
             "Connection: close\r\n"

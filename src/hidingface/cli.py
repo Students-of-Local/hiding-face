@@ -403,6 +403,7 @@ def _cmd_infer(args: argparse.Namespace) -> int:
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
         "project": "Hiding Face",
+        "purpose": "Voluntary legal maintenance, compliance tracking, and open-source upkeep of the Hiding Face framework only. No hosted models, relays, or services are sold or granted.",
         "evm_address": DONATION_EVM_ADDRESS,
         "networks": ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon"],
         "ethereum_uri": f"ethereum:{DONATION_EVM_ADDRESS}",
@@ -411,8 +412,9 @@ def _cmd_donate(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(info, indent=2))
     else:
-        print(f"Support Hiding Face (ETH / USDC / EVM): {DONATION_EVM_ADDRESS}")
-        print(f"Networks: {', '.join(info['networks'])}")
+        print(f"Hiding Face Framework Legal Maintenance Address (ETH / USDC / EVM): {DONATION_EVM_ADDRESS}")
+        print(f"Purpose:    {info['purpose']}")
+        print(f"Networks:   {', '.join(info['networks'])}")
         print(f"Wallet URI: {info['ethereum_uri']}")
         print(f"Explorer:   {info['etherscan_url']}")
     return 0

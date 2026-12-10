@@ -115,6 +115,10 @@ Hiding Face's HTTP 402 inference protocol is strictly non-custodial:
   Individual providers earning revenue from inference remain responsible
   for their own tax reporting, sanctions (OFAC) screening, and local
   regulatory compliance.
+- Voluntary donations sent to `0x243eeB1ae280044bcAA675185f1907477dfFd6a5`
+  are strictly for legal maintenance, compliance research, and
+  open-source upkeep of the Hiding Face framework. They do not buy
+  hosted models, relay services, or inference compute.
 
 ## 4. Trademark and Trade-Dress Independence
 

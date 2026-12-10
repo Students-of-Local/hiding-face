@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 from urllib.parse import urlparse
 
+from hidingface._io import decode_chunked_body
 from hidingface.attestation import (
     AttestationError,
     ReceiptLedger,
@@ -263,7 +264,13 @@ async def _http_request(
                 raise SwarmError("Provider response body exceeded cap.")
             resp_body = await asyncio.wait_for(reader.readexactly(ln), timeout=timeout)
         else:
-            resp_body = await asyncio.wait_for(reader.read(MAX_HTTP_BODY_BYTES + 1), timeout=timeout)
+            raw_body = await asyncio.wait_for(reader.read(MAX_HTTP_BODY_BYTES + 1), timeout=timeout)
+            if len(raw_body) > MAX_HTTP_BODY_BYTES:
+                raise SwarmError("Provider response body exceeded cap.")
+            if "chunked" in resp_headers.get("transfer-encoding", "").lower():
+                resp_body = decode_chunked_body(raw_body, MAX_HTTP_BODY_BYTES)
+            else:
+                resp_body = raw_body
         return status_code, resp_headers, resp_body
     finally:
         writer.close()
@@ -337,6 +344,7 @@ class InferenceNode:
             f"HTTP/1.1 {status} {reason}\r\n"
             "Content-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\n"
+            "X-HidingFace-Protocol: 1\r\n"
             "X-Content-Type-Options: nosniff\r\n"
             "Cache-Control: no-store\r\n"
             "Connection: close\r\n"

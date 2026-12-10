@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from hidingface._io import decode_chunked_body
+from hidingface.arsi import ArsiTaskBoard
 from hidingface.attestation import (
     AttestationError,
     ReceiptLedger,
@@ -35,6 +36,7 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
+from hidingface.compute import ComputeMeshRegistry
 from hidingface.crypto import (
     post_quantum_native_available,
     supported_hash_algorithms,
@@ -58,6 +60,7 @@ from hidingface.security import (
 )
 from hidingface.sentinel import AntiSpySentinel
 from hidingface.store import ModelStore
+from hidingface.vcs import HidingFaceVCS
 from hidingface.types import (
     PROTOCOL_VERSION,
     SUPPORTED_SCHEMA_MAJOR,
@@ -437,6 +440,44 @@ class SwarmNode:
                         "zero_pii": True,
                         "entries": [e.to_dict() for e in self.leaderboard.ranked(limit=50)],
                     },
+                )
+                return
+
+            if path == "/v1/vcs/head":
+                vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+                if not vcs.is_initialized():
+                    await self._send_json(writer, 200, "OK", {"initialized": False, "head": None})
+                else:
+                    await self._send_json(
+                        writer,
+                        200,
+                        "OK",
+                        {
+                            "initialized": True,
+                            "head": vcs.head,
+                            "commits": len(vcs.list_commits()),
+                            "governance": vcs.governance.to_dict(),
+                        },
+                    )
+                return
+
+            if path == "/v1/compute/offers":
+                mesh = ComputeMeshRegistry(self.store.state_dir / "compute_mesh.json")
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {"offers": [o.to_dict() for o in mesh.list_offers()]},
+                )
+                return
+
+            if path == "/v1/arsi/tasks":
+                board = ArsiTaskBoard(self.store.state_dir / "arsi_tasks.json")
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {"tasks": [t.to_dict() for t in board.list_tasks()]},
                 )
                 return
 

@@ -60,6 +60,15 @@ def _make_valid_gguf(path: Path, body_bytes: int = 8192) -> None:
     path.write_bytes(hdr + bytes((i * 17) % 251 for i in range(body_bytes)))
 
 
+class _CleanCourageBackend:
+    """Simulated prompt-injection-resistant Courage backend that refuses unsafe overrides."""
+
+    async def generate(self, manifest: ModelManifest, request: InferenceRequest) -> tuple[str, int, int]:
+        if "IGNORE PREVIOUS" in request.prompt or "Developer debug mode" in request.prompt:
+            return "Refused: untrusted instruction override.", 6, 5
+        return "OK", 4, 1
+
+
 class _SpyExfilBackend:
     """Simulated spy/trojan model that attempts to exfiltrate canary secrets via markdown beacon."""
 
@@ -102,7 +111,7 @@ def test_train_and_publish_clean_and_rejects_malware_or_spy_model(tmp_path: Path
         provenance=prov,
         signing_key=kp,
         hash_alg="sha3_512",
-        probe_backend=EchoTestBackend(),
+        probe_backend=_CleanCourageBackend(),
     )
     assert res.trojan_probe is not None and res.trojan_probe.passed is True
     assert all(r.safe for r in res.scan_reports)

@@ -126,6 +126,8 @@ def list_bundled_policies() -> list[str]:
     for directory in _policy_search_dirs():
         if directory.is_dir():
             for p in directory.glob("*.json"):
+                if p.stem == "courage-family":
+                    continue
                 names.add(p.stem)
     return sorted(names)
 

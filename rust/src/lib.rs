@@ -13,6 +13,7 @@ pub mod crypto;
 pub mod payments;
 pub mod policy;
 pub mod security;
+pub mod vcs;
 
 pub const PROTOCOL_VERSION: &str = "1";
 pub const SUPPORTED_SCHEMA_MAJOR: u32 = 1;

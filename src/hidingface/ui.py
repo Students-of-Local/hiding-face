@@ -13,7 +13,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from hidingface.arsi import ArsiTaskBoard
 from hidingface.attestation import ReceiptLedger, TrustedIssuerRegistry
+from hidingface.compute import ComputeMeshRegistry
 from hidingface.crypto import (
     post_quantum_native_available,
     supported_hash_algorithms,
@@ -28,8 +30,10 @@ from hidingface.policy import (
     list_bundled_policies,
     load_policy,
 )
+from hidingface.reputation import PseudonymLeaderboard
 from hidingface.store import ModelStore
 from hidingface.types import ModelMetadata, TransferAction
+from hidingface.vcs import HidingFaceVCS
 
 DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 
@@ -359,10 +363,10 @@ def _render_html() -> str:
   }}
   @media (max-width: 640px) {{
     .container {{ padding: 0 16px; }}
-    .header-inner {{ gap: 8px; }}
-    .brand {{ font-size: 15px; gap: 8px; }}
-    .brand svg {{ width: 26px; height: 26px; flex-shrink: 0; }}
-    nav {{ gap: 8px; }}
+    .header-inner {{ flex-wrap: wrap; gap: 6px; padding: 8px 0; }}
+    .brand {{ font-size: 16px; gap: 8px; }}
+    .brand svg {{ width: 28px; height: 28px; flex-shrink: 0; }}
+    nav {{ width: 100%; justify-content: space-between; gap: 4px; }}
     .nav-tab {{ font-size: 13px; padding: 8px 2px; }}
     .facts {{ grid-template-columns: minmax(0, 1fr); }}
     .hero-actions .btn-primary,
@@ -385,6 +389,7 @@ def _render_html() -> str:
       <button class="nav-tab" role="tab" id="tab-models" aria-selected="true" aria-controls="panel-models">Node</button>
       <button class="nav-tab" role="tab" id="tab-policy" aria-selected="false" aria-controls="panel-policy">Policy</button>
       <button class="nav-tab" role="tab" id="tab-quote" aria-selected="false" aria-controls="panel-quote">402 Quote</button>
+      <button class="nav-tab" role="tab" id="tab-mesh" aria-selected="false" aria-controls="panel-mesh">Mesh</button>
       <button class="nav-tab" role="tab" id="tab-ledger" aria-selected="false" aria-controls="panel-ledger">Receipts</button>
     </nav>
   </div>
@@ -531,6 +536,16 @@ def _render_html() -> str:
     </div>
   </section>
 
+  <section class="panel" id="panel-mesh" role="tabpanel" aria-labelledby="tab-mesh" hidden>
+    <div class="container">
+      <div class="card">
+        <h2>Decentralized VCS, Compute Mesh, and P-vs-NP ARSI Board</h2>
+        <p class="subnote">Live state of this node's GitHub-independent VCS quorum, bounded GPU/LoRA compute slices, pseudonymous seeder leaderboard, and autonomous ARSI task board.</p>
+        <div id="mesh-content"><p class="empty">Loading decentralized mesh state...</p></div>
+      </div>
+    </div>
+  </section>
+
   <section class="panel" id="panel-ledger" role="tabpanel" aria-labelledby="tab-ledger" hidden>
     <div class="container">
       <div class="card">
@@ -581,6 +596,7 @@ const panels = {{
   'tab-models': document.getElementById('panel-models'),
   'tab-policy': document.getElementById('panel-policy'),
   'tab-quote': document.getElementById('panel-quote'),
+  'tab-mesh': document.getElementById('panel-mesh'),
   'tab-ledger': document.getElementById('panel-ledger'),
 }};
 
@@ -644,6 +660,21 @@ async function loadOverview() {{
       </tr>
     `).join('');
     mBox.innerHTML = `<table><thead><tr><th>Local artifact</th><th>Policy tier</th><th>Gate</th><th>Chunks</th><th>Merkle root</th></tr></thead><tbody>${{rows}}</tbody></table>`;
+  }}
+
+  const meshBox = document.getElementById('mesh-content');
+  if (meshBox && data.mesh) {{
+    const vcsTxt = data.mesh.vcs.initialized
+      ? `Head <code>${{esc(data.mesh.vcs.head.slice(0, 16))}}...</code> · ${{esc(data.mesh.vcs.commits)}} verified commits · quorum ${{esc(data.mesh.vcs.quorum_threshold)}}`
+      : 'Not initialized locally (run decentralized VCS init or sync from a peer)';
+    meshBox.innerHTML = `
+      <div class="facts">
+        <div><p class="fact-label">Decentralized VCS</p><div class="fact-value" style="font-size:15px;">${{vcsTxt}}</div></div>
+        <div><p class="fact-label">Compute &amp; LoRA slices</p><div class="fact-value">${{esc(data.mesh.compute_offers)}} offers · ${{esc(data.mesh.compute_jobs)}} jobs</div></div>
+        <div><p class="fact-label">ARSI P-vs-NP tasks</p><div class="fact-value">${{esc(data.mesh.arsi_tasks)}} tasks</div></div>
+        <div><p class="fact-label">Pseudonymous seeders</p><div class="fact-value">${{esc(data.mesh.leaderboard_count)}} active masks</div></div>
+      </div>
+    `;
   }}
 
   document.getElementById('chain-summary').textContent = data.receipt_chain.message;
@@ -756,6 +787,10 @@ class LocalConsoleServer:
         registry = TrustedIssuerRegistry.load(self.store.state_dir / "trusted_issuers.json")
         ledger = ReceiptLedger(self.store.state_dir / "receipts.jsonl")
         valid_chain, chain_msg = ledger.verify_chain()
+        vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+        mesh_reg = ComputeMeshRegistry(self.store.state_dir / "compute_mesh.json")
+        arsi_board = ArsiTaskBoard(self.store.state_dir / "arsi_tasks.json")
+        lb = PseudonymLeaderboard(self.store.state_dir / "leaderboard.json")
 
         models_out = []
         for m in self.store.list_manifests():
@@ -781,6 +816,18 @@ class LocalConsoleServer:
                 "hash_algorithms": list(supported_hash_algorithms()),
                 "signature_algorithms": list(supported_signature_algorithms()),
                 "post_quantum_native": post_quantum_native_available(),
+            },
+            "mesh": {
+                "vcs": {
+                    "initialized": vcs.is_initialized(),
+                    "head": vcs.head if vcs.is_initialized() else "",
+                    "commits": len(vcs.list_commits()) if vcs.is_initialized() else 0,
+                    "quorum_threshold": vcs.governance.quorum_threshold if vcs.is_initialized() else 0,
+                },
+                "compute_offers": len(mesh_reg.list_offers()),
+                "compute_jobs": len(mesh_reg.list_jobs()),
+                "arsi_tasks": len(arsi_board.list_tasks()),
+                "leaderboard_count": len(lb.ranked(limit=50)),
             },
             "models": models_out,
             "trusted_issuers": [k.to_dict() for k in registry.list_keys()],

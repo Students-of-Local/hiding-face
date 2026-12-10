@@ -1,0 +1,74 @@
+{
+  "family": "Courage",
+  "purpose": "Official text-only, prompt-injection-resistant model family trained under a Western and Christian human-dignity philosophical charter to replace closed models for Hiding Face decentralized ARSI, security auditing, vulnerability patching, and P-vs-NP verification.",
+  "philosophical_charter": "docs/COURAGE-CHARTER.md",
+  "modality": "text-only",
+  "hosted_weights_in_repo": 0,
+  "default_variant": "courage/courage-1.7b",
+  "allowed_formats": [
+    ".safetensors",
+    ".gguf"
+  ],
+  "security_requirements": {
+    "western_christian_human_dignity_charter": true,
+    "prompt_injection_resistant": true,
+    "covert_exfil_canary_zero_leak": true,
+    "ssti_and_shell_dropper_refusal": true,
+    "monotonic_zero_regression_p_vs_np": true,
+    "deterministic_merkle_provenance": true,
+    "exact_model_merkle_spot_audit": true,
+    "quorum_approved_bundle_root_required": true
+  },
+  "variants": [
+    {
+      "model_id": "courage/courage-0.6b",
+      "parameters_billions": 0.6,
+      "tier": "open",
+      "min_ram_gb": 2,
+      "roles": [
+        "ci_verify",
+        "triage",
+        "edge_audit"
+      ],
+      "description": "Lightweight text-only Courage variant for low-RAM nodes, edge triage, and fast decentralized CI screening."
+    },
+    {
+      "model_id": "courage/courage-1.7b",
+      "parameters_billions": 1.7,
+      "tier": "open",
+      "min_ram_gb": 4,
+      "roles": [
+        "arsi_default",
+        "vulnerability_fix",
+        "test_hardening",
+        "ci_verify"
+      ],
+      "description": "Official default 1.7B text-only Courage baseline optimized for prompt-injection resistance, local Pi-harness execution, and recursive security maintenance."
+    },
+    {
+      "model_id": "courage/courage-4b",
+      "parameters_billions": 4.0,
+      "tier": "open",
+      "min_ram_gb": 8,
+      "roles": [
+        "vulnerability_fix",
+        "performance_optimization",
+        "lora_train"
+      ],
+      "description": "Mid-size text-only Courage variant for deeper static analysis, multi-file vulnerability patching, and paired benchmark optimization."
+    },
+    {
+      "model_id": "courage/courage-8b",
+      "parameters_billions": 8.0,
+      "tier": "open",
+      "min_ram_gb": 16,
+      "roles": [
+        "architecture_audit",
+        "performance_optimization",
+        "protocol_feature",
+        "lora_train"
+      ],
+      "description": "Workstation-class text-only Courage variant for complex Rust/Python protocol hardening and high-leverage ARSI tasks."
+    }
+  ]
+}

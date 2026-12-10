@@ -27,7 +27,8 @@ Hiding Face gives developers and self-hosted operators a future-proof, clean-roo
 3. **Adaptive multi-jurisdiction policy lattice & revocations (`hidingface.policy`, `hidingface.attestation`):** Compose multiple laws at once with strictest-wins lattice rules (`hidf policy compose trace-act-hr11301 eu-ai-act-gpai`), verify cryptographically signed policy updates, and enforce durable fail-closed `RevocationList` checks on tokens, IAP issuer keys, and publishers.
 4. **Direct P2P crypto-paid inference (`hidingface.inference`, `hidingface.payments`):** Expose a local inference backend (`llama-server`, Ollama, vLLM, Local Studio, or any custom `InferenceBackend`) over HTTP `402 Payment Required` with signed invoices, **EIP-681 payment URIs compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet**, pure-stdlib EVM JSON-RPC verification (ETH and USDC on Base, Ethereum, Arbitrum, Optimism, and Polygon), and replay protection.
 5. **Privacy-first P2P swarm, anti-leeching, & untraceable mask rotation (`hidingface.store`, `hidingface.swarm`, `hidingface.reputation`, `hidingface.sentinel`):** Constant-memory streaming chunking, randomized chunk fetch order, neutral `User-Agent: HidingFace/1`, TLS 1.2+/1.3 + RFC 1928 SOCKS5h/Tor routing (`.onion` supported), cloud metadata SSRF blocking (including decimal/hex/IPv4-mapped IPv6), anti-leeching throttling with verified seeder priority, zero-PII pseudonymous seeder leaderboard with nullifier-guarded `change_mask()` rotation (wipes seeding history, preserves quantized secret trust score), and an ephemeral RAM-only `AntiSpySentinel` that bans surveillance crawlers, honeypot probes, and existence-oracle bots without blocking legitimate users.
-6. **Train-and-publish, deep malware/spy-model screening, & amorphous continuous fuzzing (`hidingface.training`, `hidingface.scanner`, `hidingface.amorphous`):** Publish freshly trained checkpoints directly with verifiable provenance (`hidf train-publish`), deep container/polyglot/SSTI/ONNX-traversal scanning (`hidf scan`), behavioral canary probing for covert exfiltration beacons, and a CSPRNG-seeded polymorphic adversarial test gate (`hidf security-audit`) running continuously in CI.
+6. **Train-and-publish, deep malware/spy-model screening, & amorphous continuous fuzzing (`hidingface.training`, `hidingface.scanner`, `hidingface.amorphous`):** Publish freshly trained checkpoints and LoRA adapters directly with verifiable provenance (`hidf train-publish`), deep container/polyglot/SSTI/ONNX-traversal scanning (`hidf scan`), behavioral canary probing for covert exfiltration beacons, and a CSPRNG-seeded polymorphic adversarial test gate (`hidf security-audit`) running continuously in CI.
+7. **GitHub-independent decentralized VCS, compute mesh, Pi harness, & P-vs-NP ARSI (`hidingface.vcs`, `hidingface.compute`, `hidingface.runtime`, `hidingface.arsi`, `rust/src/vcs.rs`):** Built-in content-addressed VCS with M-of-N maintainer quorum governance, K-of-M decentralized CI attestations, and an unbypassable founder-proof AST/binary malware gate; bounded GPU/VRAM compute slice sharing for LoRA training, inference, and CI; a minimal Pi-style runtime harness running verified models/LoRAs directly inside the mesh; and P-vs-NP autonomous self-improvement backed by the **Courage** official text-only, prompt-injection-resistant model family (`courage-0.6b`, default `courage-1.7b`, `courage-4b`, `courage-8b`; specification in [policy/courage-family.json](policy/courage-family.json), zero weights hosted in repo) where unmodified quorum-approved agents patch vulnerabilities (red-first exploit proofs) and accelerate code (paired speedup proofs) with zero regressions.
 
 ## Hybrid architecture (Python SDK + Rust core)
 
@@ -122,6 +123,16 @@ hidf serve --host 127.0.0.1 --port 7744 --anti-leech
 
 # Run the amorphous polymorphic adversarial security audit (fresh mutations every run)
 hidf security-audit --iterations 40
+
+# Offer a bounded 40% slice of local GPU compute for LoRA training, inference, and CI
+hidf compute offer --endpoint https://your-peer:7755 --gpu-percent 40 --payout-address 0xYourAddress
+
+# Run a Merkle-verified model (+ optional LoRA) directly in the embedded Pi-style harness
+hidf pi run local/my-model-8b --prompt "Audit this parser." --backend echo
+
+# Inspect GitHub-independent VCS quorum and P-vs-NP ARSI task board
+hidf vcs status
+hidf arsi tasks
 ```
 
 ### 5. Local protocol workbench
@@ -160,7 +171,8 @@ See runnable examples in [examples/p2p_paid_inference.py](examples/p2p_paid_infe
 
 - [Wire Protocol Specification (v1)](docs/PROTOCOL.md): Versioned HTTP routes, `/v1/capabilities`, post-quantum `ml-dsa-65` and hybrid `ed25519+ml-dsa-65` encoding, Merkle math, EIP-681 invoices, and error codes.
 - [Legal, Constitutional, Caselaw, and Relay Notes](docs/LEGAL-AND-RELAYS.md): Verified U.S. caselaw engineering table (*Van Loon*, *Loper Bright*, *West Virginia v. EPA*, *FCC v. Fox*, *Sony*, *Grokster*, *Junger*, *Corley*, *McIntyre*, *Carpenter*, *Jack Daniel's*, *New Kids*), pending/international laws, post-quantum privacy model, debrid boundaries, and FinCEN context.
-- [Architecture Decision Records](docs/adr/): Recorded rationale for decoupled attestations (ADR-0001), safe Merkle swarms (ADR-0002), non-custodial HTTP 402 settlement (ADR-0003), and post-quantum crypto-agility + Rust core (ADR-0004).
+- [The Courage Charter](docs/COURAGE-CHARTER.md): Western and Christian human-dignity philosophical grounding, prompt-injection resistance, exact-model Merkle spot audits, and monotonic P-vs-NP ARSI invariants for the multi-size Courage model family (`0.6B`, `1.7B`, `4B`, `8B`).
+- [Architecture Decision Records](docs/adr/): Recorded rationale for decoupled attestations (ADR-0001), safe Merkle swarms (ADR-0002), non-custodial HTTP 402 settlement (ADR-0003), post-quantum crypto-agility + Rust core (ADR-0004), and decentralized VCS + compute mesh + P-vs-NP ARSI (ADR-0005).
 - [Architecture](docs/ARCHITECTURE.md): Merkle chunking, wire protocol, and zero-PII attestation flow.
 - [P2P Inference & Crypto Payments](docs/INFERENCE.md): HTTP 402 settlement, EIP-681 Rainbow Wallet URIs, ETH/USDC JSON-RPC verification, and replay defense.
 - [Compliance Model](docs/COMPLIANCE.md): Proposed TRACE Act (H.R. 11301) scope, EU AI Act GPAI composition, and adaptive JSON policy packs.

@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 
 from hidingface.amorphous import AmorphousSecurityGate
+from hidingface.arsi import ArsiTaskBoard, ArsiTaskKind, list_courage_profiles
 from hidingface.attestation import (
     LocalEd25519IAP,
     ReceiptLedger,
@@ -18,6 +19,7 @@ from hidingface.attestation import (
     TrustedIssuerRegistry,
     verify_attestation_token,
 )
+from hidingface.compute import ComputeMeshRegistry, create_compute_offer
 from hidingface.crypto import (
     DEFAULT_HASH_ALG,
     DEFAULT_SIG_ALG,
@@ -54,10 +56,12 @@ from hidingface.reputation import (
     TrustNotary,
     change_mask,
 )
+from hidingface.runtime import PiHarnessRuntime
 from hidingface.scanner import scan_artifact_deep
 from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore
 from hidingface.swarm import SwarmClient, SwarmNode
 from hidingface.training import TrainingProvenance, TrainingPublisher
+from hidingface.vcs import HidingFaceVCS
 from hidingface.types import (
     AssuranceLevel,
     ComplianceAttestationToken,
@@ -593,6 +597,127 @@ def _cmd_security_audit(args: argparse.Namespace) -> int:
     return 0 if res.passed else 1
 
 
+def _cmd_vcs(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    vcs = HidingFaceVCS(store.state_dir / "vcs")
+    if args.vcs_cmd == "status":
+        if not vcs.is_initialized():
+            print(json.dumps({"initialized": False, "head": None, "commits": 0}, indent=2))
+            return 0
+        print(
+            json.dumps(
+                {
+                    "initialized": True,
+                    "head": vcs.head,
+                    "commits": len(vcs.list_commits()),
+                    "governance": vcs.governance.to_dict(),
+                },
+                indent=2,
+            )
+        )
+        return 0
+    return 1
+
+
+def _cmd_compute(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    mesh = ComputeMeshRegistry(store.state_dir / "compute_mesh.json")
+    if args.compute_cmd == "offer":
+        kp = _load_or_create_keypair(store.state_dir / "compute_provider_key.json", sig_alg=args.sig_alg)
+        mask_path = store.state_dir / "seeder_mask.json"
+        mask_id = SeederIdentity.load(mask_path).mask_id if mask_path.is_file() else f"mask_{kp.fingerprint}"
+        offer = create_compute_offer(
+            provider_mask_id=mask_id,
+            provider_key=kp,
+            endpoint_url=args.endpoint,
+            accelerator=args.accelerator,
+            max_vram_gb=args.vram_gb,
+            max_gpu_percent=args.gpu_percent,
+            roles=tuple(args.role),
+            payout_address=args.payout_address,
+            asset=args.asset,
+            chain_id=args.chain_id,
+            price_per_gpu_minute_atomic=args.price_per_min,
+        )
+        mesh.register_offer(offer)
+        print(json.dumps(offer.to_dict(), indent=2))
+        return 0
+    if args.compute_cmd == "list":
+        print(
+            json.dumps(
+                {
+                    "offers": [o.to_dict() for o in mesh.list_offers()],
+                    "jobs": [j.to_dict() for j in mesh.list_jobs()],
+                },
+                indent=2,
+            )
+        )
+        return 0
+    return 1
+
+
+def _cmd_arsi(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    board = ArsiTaskBoard(store.state_dir / "arsi_tasks.json")
+    if args.arsi_cmd == "courage":
+        print(
+            json.dumps(
+                {
+                    "family": "Courage",
+                    "modality": "text-only",
+                    "hosted_weights_in_repo": 0,
+                    "variants": [p.to_dict() for p in list_courage_profiles()],
+                },
+                indent=2,
+            )
+        )
+        return 0
+    if args.arsi_cmd == "tasks":
+        print(json.dumps({"tasks": [t.to_dict() for t in board.list_tasks()]}, indent=2))
+        return 0
+    if args.arsi_cmd == "post-task":
+        task = board.create_task(
+            kind=ArsiTaskKind(args.kind),
+            title=args.title,
+            description=args.description,
+            target_commit_hash=args.target_commit,
+            min_speedup_ratio=args.min_speedup,
+            min_amorphous_iterations=args.min_amorphous,
+            bounty_atomic=args.bounty,
+        )
+        print(json.dumps(task.to_dict(), indent=2))
+        return 0
+    return 1
+
+
+def _cmd_pi(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
+    backend = (
+        EchoTestBackend()
+        if args.backend == "echo"
+        else OpenAICompatibleBackend(base_url=args.upstream_url)
+    )
+    runtime = PiHarnessRuntime(
+        store=store,
+        local_backend=backend,
+        policy=policy,
+        system_prompt=args.system,
+        proxy_url=args.proxy,
+    )
+    res = asyncio.run(
+        runtime.run(
+            model_ref=args.model,
+            prompt=args.prompt,
+            max_tokens=args.max_tokens,
+            lora_ref=args.lora,
+            remote_provider_url=args.provider,
+        )
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0
+
+
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
         "project": "Hiding Face",
@@ -824,6 +949,56 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--iterations", type=int, default=20, help="Number of randomized mutation cycles.")
     p_aud.add_argument("--seed", default="", help="Optional hex seed for deterministic reproduction.")
     p_aud.set_defaults(func=_cmd_security_audit)
+
+    p_vcs = sub.add_parser("vcs", help="Inspect the built-in decentralized Git-like VCS and maintainer quorum.")
+    vcs_sub = p_vcs.add_subparsers(dest="vcs_cmd", required=True)
+    vcs_sub.add_parser("status", help="Show decentralized VCS head, commit count, and quorum governance.")
+    p_vcs.set_defaults(func=_cmd_vcs)
+
+    p_cmp = sub.add_parser("compute", help="Offer a bounded compute slice or inspect decentralized LoRA/inference jobs.")
+    cmp_sub = p_cmp.add_subparsers(dest="compute_cmd", required=True)
+    p_coff = cmp_sub.add_parser("offer", help="Publish a signed bounded GPU/CPU compute slice offer.")
+    p_coff.add_argument("--endpoint", required=True, help="Provider node URL (http/https or .onion).")
+    p_coff.add_argument("--accelerator", default="Local-GPU")
+    p_coff.add_argument("--vram-gb", type=float, default=16.0)
+    p_coff.add_argument("--gpu-percent", type=int, default=50, help="Bounded percentage of local GPU to share (1..100).")
+    p_coff.add_argument("--role", action="append", default=["inference", "lora_train", "ci_verify"])
+    p_coff.add_argument("--payout-address", required=True, help="Provider EVM address (0x...).")
+    p_coff.add_argument("--asset", default="USDC", choices=["ETH", "USDC"])
+    p_coff.add_argument("--chain-id", type=int, default=8453)
+    p_coff.add_argument("--price-per-min", type=int, default=0)
+    p_coff.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    cmp_sub.add_parser("list", help="List registered compute slice offers and jobs.")
+    p_cmp.set_defaults(func=_cmd_compute)
+
+    p_arsi = sub.add_parser("arsi", help="Manage the decentralized P-vs-NP ARSI self-improvement task board.")
+    arsi_sub = p_arsi.add_subparsers(dest="arsi_cmd", required=True)
+    arsi_sub.add_parser("tasks", help="List ARSI vulnerability, optimization, and hardening tasks.")
+    arsi_sub.add_parser("courage", help="Show the official multi-size text-only Courage ARSI model family blueprint.")
+    p_apost = arsi_sub.add_parser("post-task", help="Post a new machine-verifiable ARSI task.")
+    p_apost.add_argument("--kind", required=True, choices=[k.value for k in ArsiTaskKind])
+    p_apost.add_argument("--title", required=True)
+    p_apost.add_argument("--description", default="")
+    p_apost.add_argument("--target-commit", required=True)
+    p_apost.add_argument("--min-speedup", type=float, default=1.0)
+    p_apost.add_argument("--min-amorphous", type=int, default=10)
+    p_apost.add_argument("--bounty", type=int, default=0)
+    p_arsi.set_defaults(func=_cmd_arsi)
+
+    p_pi = sub.add_parser("pi", help="Run verified local models and LoRA adapters directly inside the Pi-style harness.")
+    pi_sub = p_pi.add_subparsers(dest="pi_cmd", required=True)
+    p_pirun = pi_sub.add_parser("run", help="Execute a prompt against a verified local model/LoRA or remote P2P peer.")
+    p_pirun.add_argument("model", help="Model ID or Merkle root.")
+    p_pirun.add_argument("--prompt", required=True)
+    p_pirun.add_argument("--system", default="")
+    p_pirun.add_argument("--lora", default=None, help="Optional verified LoRA adapter model ID or Merkle root.")
+    p_pirun.add_argument("--max-tokens", type=int, default=256)
+    p_pirun.add_argument("--backend", default="echo", choices=["echo", "openai"])
+    p_pirun.add_argument("--upstream-url", default="http://127.0.0.1:8080")
+    p_pirun.add_argument("--provider", default=None, help="Optional remote P2P InferenceNode URL.")
+    p_pirun.add_argument("--proxy", default=None)
+    p_pirun.add_argument("--policy", action="append", default=None)
+    p_pi.set_defaults(func=_cmd_pi)
 
     p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Hiding Face.")
     p_don.add_argument("--json", action="store_true", help="Output donation details as JSON.")

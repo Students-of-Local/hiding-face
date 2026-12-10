@@ -22,6 +22,9 @@ use hidingface_core::policy::{
 use hidingface_core::security::{
     has_pickle_magic, sanitize_relative_path, validate_peer_url, validate_schema_version,
 };
+use hidingface_core::vcs::{
+    compute_agent_bundle_root, verify_commit_quorum_and_ci, GovernanceState, VcsCommit,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::fs;
@@ -206,4 +209,41 @@ fn eip681_and_security_guards_match_python() {
     assert!(validate_peer_url("http://example56charstorhiddenserviceaddressv3abcdef234567.onion:7744").is_ok());
     assert!(has_pickle_magic(&[0x80, 0x04, 0x95, 0x00]));
     assert!(!has_pickle_magic(b"GGUF\x03\x00\x00\x00"));
+}
+
+#[test]
+fn hybrid_pq_vcs_quorum_ci_and_courage_bundle_root_match_python() {
+    let vecs = load_vectors();
+    let block = &vecs["vcs_quorum_and_courage"];
+    let gov: GovernanceState = serde_json::from_value(block["governance"].clone()).unwrap();
+    let commit: VcsCommit = serde_json::from_value(block["commit"].clone()).unwrap();
+
+    let (m_sigs, ci_sigs) = verify_commit_quorum_and_ci(&commit, &gov, true)
+        .expect("Python Hybrid PQ 2-of-2 VCS commit + 2-of-2 CI attestations must verify in Rust");
+    assert_eq!(m_sigs, 2);
+    assert_eq!(ci_sigs, 2);
+
+    // Tampered commit message must fail verification
+    let mut bad_commit = commit.clone();
+    bad_commit.message = "tampered".into();
+    assert!(verify_commit_quorum_and_ci(&bad_commit, &gov, true).is_err());
+
+    // Courage agent_bundle_root must match Python byte-for-byte
+    let cb = &block["courage_bundle_inputs"];
+    let tools: Vec<&str> = cb["tool_names"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let computed = compute_agent_bundle_root(
+        cb["base_model_merkle_root"].as_str().unwrap(),
+        cb["system_prompt"].as_str().unwrap(),
+        &tools,
+        cb["lora_merkle_root"].as_str().unwrap(),
+        cb["harness_version"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(computed, cb["expected_bundle_root"].as_str().unwrap());
+    assert!(gov.approved_agent_roots.contains(&computed));
 }

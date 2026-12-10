@@ -79,6 +79,9 @@ attestation and payment headers cleanly.
 | `GET` | `/v1/capabilities` | `200` `protocol_versions`, `schema_major`, `hash_algorithms`, `signature_algorithms`, `post_quantum_native`, `policy_id`, `revocation_enforced` |
 | `GET` | `/v1/peers` | `200` `{"peers": ["https://..."]}` for decentralized PEX |
 | `GET` | `/v1/leaderboard` | `200` zero-PII ranked pseudonymous seeder trust leaderboard |
+| `GET` | `/v1/vcs/head` | `200` decentralized VCS branch tip, commit count, and M-of-N governance state |
+| `GET` | `/v1/compute/offers` | `200` signed bounded GPU/LoRA/CI compute slice offers |
+| `GET` | `/v1/arsi/tasks` | `200` decentralized P-vs-NP ARSI self-improvement task board |
 | `GET` | `/v1/models` | `200` catalog with `merkle_root`, `tier`, `attestation_required` |
 | `GET` | `/v1/manifests/{ref}` | `200` signed `.hfm.json` manifest by `merkle_root` or `model_id` |
 | `GET` | `/v1/chunks/{merkle_root}/{chunk_sha256}` | `200` raw chunk bytes (`403` if `covered` without valid non-revoked CAT) |

@@ -57,6 +57,40 @@ SHELL_BACKDOOR_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"bash\s+-i\s+>&\s+/dev/", re.I), "interactive bash reverse shell"),
 )
 
+POLYGLOT_DANGEROUS_PATTERNS: dict[str, tuple[tuple[re.Pattern[str], str], ...]] = {
+    ".rs": (
+        (re.compile(r"\bunsafe\s*\{"), "forbidden Rust unsafe block (#![forbid(unsafe_code)] policy)"),
+    ),
+    ".js": (
+        (re.compile(r"\bnew\s+Function\s*\("), "forbidden JS dynamic Function constructor"),
+        (re.compile(r"\beval\s*\("), "forbidden JS eval() call"),
+        (re.compile(r"\bchild_process\b"), "forbidden JS child_process shell execution"),
+    ),
+    ".ts": (
+        (re.compile(r"\bnew\s+Function\s*\("), "forbidden TS dynamic Function constructor"),
+        (re.compile(r"\beval\s*\("), "forbidden TS eval() call"),
+        (re.compile(r"\bchild_process\b"), "forbidden TS child_process shell execution"),
+    ),
+    ".c": (
+        (re.compile(r"\bsystem\s*\("), "forbidden C system() shell execution"),
+        (re.compile(r"\bpopen\s*\("), "forbidden C popen() shell execution"),
+    ),
+    ".cpp": (
+        (re.compile(r"\bsystem\s*\("), "forbidden C++ system() shell execution"),
+        (re.compile(r"\bpopen\s*\("), "forbidden C++ popen() shell execution"),
+    ),
+    ".sol": (
+        (re.compile(r"\bselfdestruct\s*\("), "forbidden Solidity selfdestruct()"),
+        (re.compile(r"\bdelegatecall\s*\("), "forbidden Solidity unguarded delegatecall()"),
+    ),
+}
+
+PROTECTED_GOVERNANCE_PREFIXES = (
+    "docs/COURAGE-CHARTER.md",
+    "policy/courage-family.json",
+    ".github/",
+)
+
 
 class VcsError(ValueError):
     """Raised fail-closed when a decentralized VCS commit, quorum, or CI proof fails."""
@@ -128,9 +162,12 @@ def scan_source_tree_for_malware(files: dict[str, bytes]) -> tuple[bool, tuple[s
                     continue
                 findings.append(f"File '{rel_path}' contains forbidden {label} magic bytes.")
 
-        if ext in (".py", ".rs", ".sh", ".yml", ".yaml", ".toml", ".js", ".ts"):
+        if ext in (".py", ".rs", ".sh", ".yml", ".yaml", ".toml", ".js", ".ts", ".c", ".cpp", ".sol"):
             text = raw_bytes.decode("utf-8", errors="replace")
             for pat, label in SHELL_BACKDOOR_PATTERNS:
+                if pat.search(text):
+                    findings.append(f"Detected {label} in '{rel_path}'.")
+            for pat, label in POLYGLOT_DANGEROUS_PATTERNS.get(ext, ()):
                 if pat.search(text):
                     findings.append(f"Detected {label} in '{rel_path}'.")
             if ext == ".py":
@@ -251,15 +288,19 @@ class GovernanceState:
     maintainers: dict[str, KeyIdentity]
     ci_verifiers: dict[str, KeyIdentity]
     approved_agent_roots: frozenset[str] = frozenset()
+    allow_autonomous_arsi_merge: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "quorum_threshold": self.quorum_threshold,
             "ci_quorum_threshold": self.ci_quorum_threshold,
             "maintainers": {k: v.to_dict() for k, v in sorted(self.maintainers.items())},
             "ci_verifiers": {k: v.to_dict() for k, v in sorted(self.ci_verifiers.items())},
             "approved_agent_roots": sorted(self.approved_agent_roots),
         }
+        if self.allow_autonomous_arsi_merge:
+            out["allow_autonomous_arsi_merge"] = True
+        return out
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GovernanceState:
@@ -273,6 +314,7 @@ class GovernanceState:
                 k: KeyIdentity.from_dict(v) for k, v in data.get("ci_verifiers", {}).items()
             },
             approved_agent_roots=frozenset(str(r).lower() for r in data.get("approved_agent_roots", ())),
+            allow_autonomous_arsi_merge=bool(data.get("allow_autonomous_arsi_merge", False)),
         )
 
 
@@ -540,7 +582,21 @@ def verify_commit_against_governance(
         if hash_hex(files[path_key], hash_alg=commit.hash_alg) != expected_digest:
             raise VcsError(f"File '{path_key}' digest mismatch.")
 
-    # 3. M-of-N Maintainer Quorum verification (prevents single-key / compromised-founder push)
+    # 3. M-of-N Maintainer Quorum vs P-vs-NP Autonomous ARSI Auto-Merge
+    # Governance commits and edits to protected charter/CI files ALWAYS require M-of-N human quorum.
+    touches_protected = any(
+        p == pref or p.startswith(pref)
+        for p in commit.file_hashes.keys()
+        for pref in PROTECTED_GOVERNANCE_PREFIXES
+    )
+    autonomous_eligible = (
+        commit.kind == "arsi_patch"
+        and governance.allow_autonomous_arsi_merge
+        and governance.ci_quorum_threshold >= 2
+        and require_ci
+        and not touches_protected
+    )
+
     valid_maintainers: set[str] = set()
     body = commit.core_body()
     for mid, sig_obj in commit.maintainer_signatures.items():
@@ -557,16 +613,20 @@ def verify_commit_against_governance(
         except UnsupportedAlgorithmError:
             continue
 
-    if len(valid_maintainers) < governance.quorum_threshold:
+    if not autonomous_eligible and len(valid_maintainers) < governance.quorum_threshold:
+        reason_extra = " (protected governance/charter files always require human quorum)" if touches_protected else ""
         raise VcsError(
-            f"Maintainer quorum not met: {len(valid_maintainers)} valid signatures < required {governance.quorum_threshold}."
+            f"Maintainer quorum not met: {len(valid_maintainers)} valid signatures < required {governance.quorum_threshold}{reason_extra}."
         )
 
-    # 4. K-of-M Independent Decentralized CI Attestation verification
+    # 4. K-of-M Independent Decentralized CI Attestation verification (strict non-self-verification)
     if require_ci and governance.ci_quorum_threshold > 0:
         valid_verifiers: set[str] = set()
         for att in commit.ci_attestations:
             if att.commit_hash != commit.commit_hash:
+                continue
+            # Strict non-self-verification: commit author can NEVER verify their own commit
+            if att.verifier_id == commit.author_id:
                 continue
             v_ident = governance.ci_verifiers.get(att.verifier_id)
             if v_ident is None or att.sig_alg != v_ident.sig_alg:
@@ -587,7 +647,7 @@ def verify_commit_against_governance(
 
         if len(valid_verifiers) < governance.ci_quorum_threshold:
             raise VcsError(
-                f"Decentralized CI quorum not met: {len(valid_verifiers)} valid verifier attestations < required {governance.ci_quorum_threshold}."
+                f"Decentralized CI quorum not met: {len(valid_verifiers)} valid independent verifier attestations < required {governance.ci_quorum_threshold}."
             )
 
 
@@ -712,6 +772,9 @@ class HidingFaceVCS:
                     maintainers=maintainers,
                     ci_verifiers=verifiers,
                     approved_agent_roots=frozenset(agents),
+                    allow_autonomous_arsi_merge=bool(
+                        upd.get("allow_autonomous_arsi_merge", gov.allow_autonomous_arsi_merge)
+                    ),
                 )
 
             state["head"] = commit.commit_hash

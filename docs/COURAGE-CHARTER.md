@@ -53,3 +53,35 @@ commit advances:
 5. **Amorphous Continuous Fuzzing + K-of-M Decentralized CI:** Every accepted
    patch must pass fresh CSPRNG-seeded polymorphic adversarial mutations and
    collect K-of-M independent verifier signatures before advancing `main`.
+
+## 3. Polyglot Systems Engineering Mastery
+
+Courage is trained across every language needed to maintain, secure, and
+accelerate Hiding Face end-to-end:
+
+- **Core Systems & Post-Quantum Crypto:** Rust (`#![forbid(unsafe_code)]`,
+  NIST FIPS 203/204, Cargo), Python (`asyncio`, AST auditing, `cryptography`),
+  and C / C++ / CUDA / Metal / WGSL (GGUF, llama.cpp, MLX, safetensors memory
+  and kernel safety).
+- **Web, Schema & Protocol:** TypeScript, JavaScript, HTML, CSS, SVG, JSON
+  Schema, YAML, TOML, and SQL.
+- **Non-Custodial Settlement & Infrastructure:** Solidity, Vyper, EVM ABI,
+  EIP-681, POSIX Shell, Git, container sandboxing, and ELF/PE/Mach-O/WASM
+  binary rejection.
+
+## 4. Epistemic Integrity & P-vs-NP Autonomous Auto-Merge Boundaries
+
+- **Strict Non-Self-Verification (`verifier != author`):** No Courage node or
+  agent may verify or attest to its own patch.
+- **Append-Only Experiment Ledger (Negative Results Preserved):** Every ARSI
+  attempt (accepted or rejected) is appended to a hash-chained ledger so failed
+  experiments cannot be erased and swarms do not repeat dead ends.
+- **Blocking Safety Objections with Preserved Dissent:** Any peer or verifier
+  can file a signed blocking `ArsiObjection`. An open objection halts
+  autonomous auto-merge until resolved by an independent party who is neither
+  the author nor the party objected to.
+- **Nobody Gets Unilateral Root:** Standard code, test, and performance
+  patches (`kind="arsi_patch"`) can autonomously auto-merge once all P-time
+  gates and K-of-M independent private CI verifiers pass. Governance updates
+  and edits to this charter or CI gates ALWAYS require M-of-N human maintainer
+  quorum.

@@ -21,15 +21,22 @@ from hidingface.arsi import (
     AgentAttestation,
     AgentTrustTier,
     ArsiError,
+    ArsiExperimentLedger,
+    ArsiObjection,
+    ArsiObjectionRegistry,
     ArsiTask,
     ArsiTaskBoard,
     ArsiTaskKind,
+    AutonomousMergeReport,
+    AutonomousPvsNPMerger,
     CourageModelProfile,
     ExactModelChunkProof,
+    HypothesisPrereg,
     PatchProposal,
     PvsNPBenchmarkEvidence,
     PvsNPVerifier,
     build_exact_model_spot_proof,
+    courage_polyglot_curriculum,
     create_agent_attestation,
     create_patch_proposal,
     list_courage_profiles,
@@ -222,10 +229,17 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 __all__ = [
     "__version__",
+    "ArsiExperimentLedger",
+    "ArsiObjection",
+    "ArsiObjectionRegistry",
+    "AutonomousMergeReport",
+    "AutonomousPvsNPMerger",
+    "HypothesisPrereg",
+    "courage_polyglot_curriculum",
     "HidingFaceMcpServer",
     "IntegrationError",
     "LocalOpenAIGateway",

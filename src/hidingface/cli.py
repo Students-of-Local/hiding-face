@@ -10,7 +10,14 @@ import threading
 from pathlib import Path
 
 from hidingface.amorphous import AmorphousSecurityGate
-from hidingface.arsi import ArsiTaskBoard, ArsiTaskKind, list_courage_profiles
+from hidingface.arsi import (
+    ArsiExperimentLedger,
+    ArsiObjectionRegistry,
+    ArsiTaskBoard,
+    ArsiTaskKind,
+    courage_polyglot_curriculum,
+    list_courage_profiles,
+)
 from hidingface.attestation import (
     LocalEd25519IAP,
     ReceiptLedger,
@@ -703,12 +710,27 @@ def _cmd_arsi(args: argparse.Namespace) -> int:
                     "family": "Courage",
                     "modality": "text-only",
                     "hosted_weights_in_repo": 0,
+                    "polyglot_mastery": courage_polyglot_curriculum(),
                     "variants": [p.to_dict() for p in list_courage_profiles()],
                 },
                 indent=2,
             )
         )
         return 0
+    if args.arsi_cmd == "objections":
+        reg = ArsiObjectionRegistry(store.state_dir / "arsi_objections.json")
+        print(json.dumps({"objections": [o.to_dict() for o in reg.list_objections()]}, indent=2))
+        return 0
+    if args.arsi_cmd == "ledger":
+        ledger = ArsiExperimentLedger(store.state_dir / "arsi_experiments.jsonl")
+        valid, msg = ledger.verify_chain()
+        print(
+            json.dumps(
+                {"valid": valid, "message": msg, "entries": ledger.list_entries()},
+                indent=2,
+            )
+        )
+        return 0 if valid else 1
     if args.arsi_cmd == "tasks":
         print(json.dumps({"tasks": [t.to_dict() for t in board.list_tasks()]}, indent=2))
         return 0
@@ -1329,7 +1351,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_arsi = sub.add_parser("arsi", help="Manage the decentralized P-vs-NP ARSI self-improvement task board.")
     arsi_sub = p_arsi.add_subparsers(dest="arsi_cmd", required=True)
     arsi_sub.add_parser("tasks", help="List ARSI vulnerability, optimization, and hardening tasks.")
-    arsi_sub.add_parser("courage", help="Show the official multi-size text-only Courage ARSI model family blueprint.")
+    arsi_sub.add_parser("courage", help="Show the official multi-size polyglot Courage ARSI model family blueprint.")
+    arsi_sub.add_parser("objections", help="List formal append-only safety objections with preserved dissent.")
+    arsi_sub.add_parser("ledger", help="Verify and list the append-only hash-chained ARSI experiment ledger (including negative results).")
     p_apost = arsi_sub.add_parser("post-task", help="Post a new machine-verifiable ARSI task.")
     p_apost.add_argument("--kind", required=True, choices=[k.value for k in ArsiTaskKind])
     p_apost.add_argument("--title", required=True)

@@ -17,7 +17,27 @@
     "monotonic_zero_regression_p_vs_np": true,
     "deterministic_merkle_provenance": true,
     "exact_model_merkle_spot_audit": true,
-    "quorum_approved_bundle_root_required": true
+    "quorum_approved_bundle_root_required": true,
+    "non_self_verification_enforced": true,
+    "append_only_negative_results_ledger": true,
+    "blocking_objections_halt_automerge": true,
+    "human_quorum_required_for_governance_and_charter": true
+  },
+  "polyglot_mastery": {
+    "description": "Every Courage variant is trained for cross-language mastery across all languages in the Hiding Face core, runtime, cryptography, UI, settlement, and verification stack.",
+    "core_systems_and_crypto": [
+      "Rust (#![forbid(unsafe_code)], NIST FIPS 203 ML-KEM-768, NIST FIPS 204 ML-DSA-65, Cargo)",
+      "Python (asyncio, AST static security analysis, cryptography, packaging, pytest)",
+      "C / C++ / CUDA / Metal / WGSL (GGUF, llama.cpp, MLX, safetensors memory-safety auditing)"
+    ],
+    "protocol_ui_and_data": [
+      "TypeScript / JavaScript / HTML / CSS / SVG (XSS/CSP hardening, accessible zero-clutter UI)",
+      "JSON Schema / YAML / TOML / SQL (declarative compliance rulepacks, deterministic canonical JSON)"
+    ],
+    "settlement_and_infra": [
+      "Solidity / Vyper / EVM ABI / EIP-681 (non-custodial ETH/USDC settlement and replay auditing)",
+      "POSIX Shell / Git / Podman / Docker / WebAssembly & binary format rejection (ELF/PE/Mach-O)"
+    ]
   },
   "variants": [
     {

@@ -41,7 +41,9 @@ from hidingface.crypto import (
     DEFAULT_SIG_ALG,
     KeyPair,
     UnsupportedAlgorithmError,
+    canonical_json_bytes,
     generate_merkle_proof,
+    sha256_hex,
     sign_payload,
     verify_merkle_proof,
     verify_payload,
@@ -50,7 +52,9 @@ from hidingface.security import validate_digest_hex
 from hidingface.vcs import (
     CIAttestation,
     GovernanceState,
+    HidingFaceVCS,
     VcsCommit,
+    VcsError,
     audit_test_tree_non_vacuous,
     build_commit,
     scan_source_tree_for_malware,
@@ -119,6 +123,20 @@ def list_courage_profiles() -> tuple[CourageModelProfile, ...]:
                 for v in data.get("variants", [])
             )
     return ()
+
+
+def courage_polyglot_curriculum() -> dict[str, Any]:
+    """Load the official polyglot engineering curriculum for the Courage ARSI family."""
+    pkg_dir = Path(__file__).resolve().parent
+    candidates = [
+        pkg_dir / "_policies" / "courage-family.json",
+        pkg_dir.parents[1] / "policy" / "courage-family.json",
+    ]
+    for path in candidates:
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return dict(data.get("polyglot_mastery", {}))
+    return {}
 
 
 class AgentTrustTier(StrEnum):
@@ -480,6 +498,12 @@ class PvsNPVerifier:
                 required_indices=required_chunk_indices,
             )
 
+        # 1. Strict non-self-verification (verifier != author) & proposal binding
+        if self.verifier_id in (proposal.agent_attestation.agent_id, proposal.commit.author_id):
+            raise ArsiError(
+                f"Self-verification forbidden: verifier '{self.verifier_id}' cannot verify its own patch proposal."
+            )
+
         if not verify_payload(
             proposal.signable_payload(),
             proposal.signature,
@@ -666,3 +690,420 @@ class ArsiTaskBoard:
             items = [t for t in items if t.status == status]
         items.sort(key=lambda t: (-t.created_at, t.task_id))
         return items
+
+
+@dataclass(frozen=True)
+class HypothesisPrereg:
+    """Pre-registered falsifiable improvement hypothesis before patch verification."""
+
+    prereg_id: str
+    task_id: str
+    author_id: str
+    target_languages: tuple[str, ...]
+    hypothesis: str
+    falsification_criterion: str
+    risk_class: str = "standard_p_vs_np"  # "standard_p_vs_np" or "governance_human_only"
+    created_at: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "prereg_id": self.prereg_id,
+            "task_id": self.task_id,
+            "author_id": self.author_id,
+            "target_languages": list(self.target_languages),
+            "hypothesis": self.hypothesis,
+            "falsification_criterion": self.falsification_criterion,
+            "risk_class": self.risk_class,
+            "created_at": self.created_at,
+        }
+
+
+@dataclass(frozen=True)
+class ArsiObjection:
+    """Append-only formal safety/correctness objection that halts autonomous merge until resolved."""
+
+    objection_id: str
+    target_id: str  # proposal_id or commit_hash
+    raised_by: str
+    parties_objected_to: tuple[str, ...]
+    severity: str  # "blocking" or "advisory"
+    reason: str
+    status: str = "open"  # "open", "resolved-upheld", "resolved-rejected", "withdrawn"
+    resolved_by: str = ""
+    resolution_note: str = ""
+    preserved_dissent: str = ""
+    created_at: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "objection_id": self.objection_id,
+            "target_id": self.target_id,
+            "raised_by": self.raised_by,
+            "parties_objected_to": list(self.parties_objected_to),
+            "severity": self.severity,
+            "reason": self.reason,
+            "status": self.status,
+            "resolved_by": self.resolved_by,
+            "resolution_note": self.resolution_note,
+            "preserved_dissent": self.preserved_dissent,
+            "created_at": self.created_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ArsiObjection:
+        return cls(
+            objection_id=str(data["objection_id"]),
+            target_id=str(data["target_id"]),
+            raised_by=str(data["raised_by"]),
+            parties_objected_to=tuple(str(p) for p in data.get("parties_objected_to", ())),
+            severity=str(data.get("severity", "blocking")),
+            reason=str(data["reason"]),
+            status=str(data.get("status", "open")),
+            resolved_by=str(data.get("resolved_by", "")),
+            resolution_note=str(data.get("resolution_note", "")),
+            preserved_dissent=str(data.get("preserved_dissent", "")),
+            created_at=int(data.get("created_at", 0)),
+        )
+
+
+class ArsiObjectionRegistry:
+    """Append-only objection registry preventing self-resolution and preserving dissent."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._items: dict[str, ArsiObjection] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self.path.is_file():
+            return
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self._items = {o["objection_id"]: ArsiObjection.from_dict(o) for o in data.get("objections", [])}
+
+    def _save(self) -> None:
+        payload = {"objections": [o.to_dict() for o in self.list_objections()]}
+        atomic_write_text(self.path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+
+    def raise_objection(
+        self,
+        target_id: str,
+        raised_by: str,
+        parties_objected_to: tuple[str, ...],
+        reason: str,
+        severity: str = "blocking",
+    ) -> ArsiObjection:
+        if severity not in ("blocking", "advisory"):
+            raise ArsiError("Objection severity must be 'blocking' or 'advisory'.")
+        obj = ArsiObjection(
+            objection_id=f"obj_{secrets.token_hex(6)}",
+            target_id=target_id.strip(),
+            raised_by=raised_by.strip(),
+            parties_objected_to=tuple(p.strip() for p in parties_objected_to),
+            severity=severity,
+            reason=reason.strip(),
+            status="open",
+            created_at=int(time.time()),
+        )
+        with file_lock(self.path):
+            self._load()
+            self._items[obj.objection_id] = obj
+            self._save()
+            return obj
+
+    def resolve_objection(
+        self,
+        objection_id: str,
+        resolver_id: str,
+        upheld: bool,
+        resolution_note: str,
+        preserved_dissent: str = "",
+    ) -> ArsiObjection:
+        """Resolve an objection. Enforces resolver != raiser, resolver != objected party, and preserved dissent."""
+        with file_lock(self.path):
+            self._load()
+            cur = self._items.get(objection_id)
+            if cur is None:
+                raise ArsiError(f"Objection '{objection_id}' not found.")
+            if cur.status != "open":
+                raise ArsiError(f"Objection '{objection_id}' is already '{cur.status}'.")
+            if resolver_id == cur.raised_by:
+                raise ArsiError("An objection cannot be resolved by the participant who raised it.")
+            if resolver_id in cur.parties_objected_to:
+                raise ArsiError(f"'{resolver_id}' is a party objected to and cannot resolve this objection.")
+            if not upheld and not preserved_dissent.strip():
+                raise ArsiError("A rejected objection MUST preserve the objector's dissent.")
+            updated = ArsiObjection(
+                objection_id=cur.objection_id,
+                target_id=cur.target_id,
+                raised_by=cur.raised_by,
+                parties_objected_to=cur.parties_objected_to,
+                severity=cur.severity,
+                reason=cur.reason,
+                status="resolved-upheld" if upheld else "resolved-rejected",
+                resolved_by=resolver_id,
+                resolution_note=resolution_note.strip(),
+                preserved_dissent=preserved_dissent.strip(),
+                created_at=cur.created_at,
+            )
+            self._items[objection_id] = updated
+            self._save()
+            return updated
+
+    def has_blocking_objection(self, target_id: str) -> bool:
+        self._load()
+        return any(
+            o.target_id == target_id and o.severity == "blocking" and o.status in ("open", "resolved-upheld")
+            for o in self._items.values()
+        )
+
+    def list_objections(self, target_id: str | None = None) -> list[ArsiObjection]:
+        items = list(self._items.values())
+        if target_id:
+            items = [o for o in items if o.target_id == target_id]
+        items.sort(key=lambda o: (o.created_at, o.objection_id))
+        return items
+
+
+class ArsiExperimentLedger:
+    """Strictly append-only, hash-chained epistemic ledger preserving BOTH passes and negative results."""
+
+    GENESIS_HASH = "0" * 64
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _read_lines(self) -> list[dict[str, Any]]:
+        if not self.path.is_file():
+            return []
+        rows: list[dict[str, Any]] = []
+        for raw in self.path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line:
+                rows.append(json.loads(line))
+        return rows
+
+    def append(
+        self,
+        task_id: str,
+        proposal_id: str,
+        commit_hash: str,
+        author_id: str,
+        outcome: str,  # "merged", "rejected_objection", "rejected_verification", "rejected_vcs"
+        reason: str,
+        verifiers_passed: tuple[str, ...] = (),
+        prereg: HypothesisPrereg | None = None,
+    ) -> dict[str, Any]:
+        with file_lock(self.path):
+            rows = self._read_lines()
+            prev_hash = str(rows[-1]["entry_hash"]) if rows else self.GENESIS_HASH
+            body: dict[str, Any] = {
+                "seq": len(rows) + 1,
+                "timestamp": int(time.time()),
+                "task_id": task_id,
+                "proposal_id": proposal_id,
+                "commit_hash": commit_hash.lower(),
+                "author_id": author_id,
+                "outcome": outcome,
+                "reason": reason,
+                "verifiers_passed": list(verifiers_passed),
+                "prereg": prereg.to_dict() if prereg else None,
+                "prev_hash": prev_hash,
+            }
+            entry_hash = sha256_hex(canonical_json_bytes(body))
+            record = {**body, "entry_hash": entry_hash}
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, sort_keys=True) + "\n")
+            return record
+
+    def list_entries(self) -> list[dict[str, Any]]:
+        return self._read_lines()
+
+    def verify_chain(self) -> tuple[bool, str]:
+        rows = self._read_lines()
+        expected_prev = self.GENESIS_HASH
+        for i, rec in enumerate(rows, start=1):
+            if rec.get("prev_hash") != expected_prev:
+                return False, f"Broken hash chain at entry {i}."
+            claimed = rec.get("entry_hash")
+            body = {k: v for k, v in rec.items() if k != "entry_hash"}
+            computed = sha256_hex(canonical_json_bytes(body))
+            if claimed != computed:
+                return False, f"Tampered experiment ledger entry at seq {i}."
+            expected_prev = computed
+        return True, f"Append-only ARSI experiment ledger intact ({len(rows)} entries)."
+
+
+@dataclass(frozen=True)
+class AutonomousMergeReport:
+    merged: bool
+    new_head: str
+    valid_verifiers: tuple[str, ...]
+    outcome: str
+    reason: str
+    ledger_entry_hash: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "merged": self.merged,
+            "new_head": self.new_head,
+            "valid_verifiers": list(self.valid_verifiers),
+            "outcome": self.outcome,
+            "reason": self.reason,
+            "ledger_entry_hash": self.ledger_entry_hash,
+        }
+
+
+class AutonomousPvsNPMerger:
+    """Autonomous P-vs-NP auto-merge coordinator for verified Courage ARSI patches.
+
+    Enforces:
+    1. Blocking safety objection gate (halts merge if any open/upheld objection exists).
+    2. Independent non-self-verifying K-of-M P-vs-NP verification (malware gate,
+       non-vacuous tests, red-first / speedup proof, fresh amorphous fuzzing).
+    3. Protected governance/charter files ALWAYS require M-of-N human quorum.
+    4. Every attempt (pass OR negative result) is appended permanently to the
+       hash-chained `ArsiExperimentLedger`.
+    """
+
+    def __init__(
+        self,
+        vcs: HidingFaceVCS,
+        task_board: ArsiTaskBoard,
+        experiment_ledger: ArsiExperimentLedger,
+        objections: ArsiObjectionRegistry,
+        verifiers: list[PvsNPVerifier],
+    ) -> None:
+        self.vcs = vcs
+        self.task_board = task_board
+        self.experiment_ledger = experiment_ledger
+        self.objections = objections
+        self.verifiers = verifiers
+
+    def evaluate_and_auto_merge(
+        self,
+        task: ArsiTask,
+        proposal: PatchProposal,
+        files: dict[str, bytes],
+        evaluator: Callable[[dict[str, bytes]], PvsNPBenchmarkEvidence],
+        prereg: HypothesisPrereg | None = None,
+        exact_model_proofs: tuple[ExactModelChunkProof, ...] | None = None,
+        required_chunk_indices: list[int] | None = None,
+    ) -> AutonomousMergeReport:
+        # 1. Check blocking safety objections before running merge
+        if (
+            self.objections.has_blocking_objection(proposal.proposal_id)
+            or self.objections.has_blocking_objection(proposal.commit.commit_hash)
+        ):
+            reason = "Autonomous merge halted by active blocking ArsiObjection."
+            entry = self.experiment_ledger.append(
+                task_id=task.task_id,
+                proposal_id=proposal.proposal_id,
+                commit_hash=proposal.commit.commit_hash,
+                author_id=proposal.agent_attestation.agent_id,
+                outcome="rejected_objection",
+                reason=reason,
+                prereg=prereg,
+            )
+            return AutonomousMergeReport(
+                merged=False,
+                new_head=self.vcs.head,
+                valid_verifiers=(),
+                outcome="rejected_objection",
+                reason=reason,
+                ledger_entry_hash=entry["entry_hash"],
+            )
+
+        # 2. Collect K-of-M independent non-self-verifying P-vs-NP attestations
+        gov = self.vcs.governance
+        attested_commit = proposal.commit
+        passed_ids: list[str] = []
+        errors: list[str] = []
+
+        for verifier in self.verifiers:
+            try:
+                att = verifier.verify_and_attest(
+                    task=task,
+                    proposal=proposal,
+                    files=files,
+                    evaluator=evaluator,
+                    exact_model_proofs=exact_model_proofs,
+                    required_chunk_indices=required_chunk_indices,
+                )
+                attested_commit = attested_commit.with_ci_attestation(att)
+                passed_ids.append(verifier.verifier_id)
+            except ArsiError as exc:
+                errors.append(f"{verifier.verifier_id}: {exc}")
+
+        if len(passed_ids) < gov.ci_quorum_threshold:
+            reason = (
+                f"Autonomous P-vs-NP quorum not met ({len(passed_ids)}/{gov.ci_quorum_threshold}): "
+                + "; ".join(errors[:3])
+            )
+            entry = self.experiment_ledger.append(
+                task_id=task.task_id,
+                proposal_id=proposal.proposal_id,
+                commit_hash=proposal.commit.commit_hash,
+                author_id=proposal.agent_attestation.agent_id,
+                outcome="rejected_verification",
+                reason=reason,
+                verifiers_passed=tuple(passed_ids),
+                prereg=prereg,
+            )
+            return AutonomousMergeReport(
+                merged=False,
+                new_head=self.vcs.head,
+                valid_verifiers=tuple(passed_ids),
+                outcome="rejected_verification",
+                reason=reason,
+                ledger_entry_hash=entry["entry_hash"],
+            )
+
+        # 3. Attempt autonomous atomic VCS merge (still blocks protected governance/charter edits!)
+        try:
+            new_head = self.vcs.apply_commit(attested_commit, files)
+        except VcsError as exc:
+            reason = f"VCS governance boundary rejected merge: {exc}"
+            entry = self.experiment_ledger.append(
+                task_id=task.task_id,
+                proposal_id=proposal.proposal_id,
+                commit_hash=proposal.commit.commit_hash,
+                author_id=proposal.agent_attestation.agent_id,
+                outcome="rejected_vcs",
+                reason=reason,
+                verifiers_passed=tuple(passed_ids),
+                prereg=prereg,
+            )
+            return AutonomousMergeReport(
+                merged=False,
+                new_head=self.vcs.head,
+                valid_verifiers=tuple(passed_ids),
+                outcome="rejected_vcs",
+                reason=reason,
+                ledger_entry_hash=entry["entry_hash"],
+            )
+
+        self.task_board.mark_verified(task.task_id, new_head)
+        reason = (
+            f"Autonomously merged via {len(passed_ids)}-of-{len(self.verifiers)} independent "
+            f"P-vs-NP verifiers with zero blocking objections and zero regressions."
+        )
+        entry = self.experiment_ledger.append(
+            task_id=task.task_id,
+            proposal_id=proposal.proposal_id,
+            commit_hash=new_head,
+            author_id=proposal.agent_attestation.agent_id,
+            outcome="merged",
+            reason=reason,
+            verifiers_passed=tuple(passed_ids),
+            prereg=prereg,
+        )
+        return AutonomousMergeReport(
+            merged=True,
+            new_head=new_head,
+            valid_verifiers=tuple(passed_ids),
+            outcome="merged",
+            reason=reason,
+            ledger_entry_hash=entry["entry_hash"],
+        )

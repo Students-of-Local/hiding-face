@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hiding-face"
-version = "0.1.0"
-description = "Decentralized, peer-to-peer AI model distribution framework built for adaptive TRACE Act compliance with zero PII on peers or hubs."
+version = "0.2.0"
+description = "Extensible peer-to-peer AI model distribution and crypto-paid inference framework built for adaptive TRACE Act compliance with zero PII on peers."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

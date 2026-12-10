@@ -23,11 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAND_DIR = ROOT / "assets" / "brand"
 SCRATCH_DIR = ROOT / ".brand-proof"
 
-YELLOW = "#FFD21E"
-TANGERINE = "#ED8700"
-BLUSH = "#FFA047"
-INK = "#252936"
-TONGUE = "#F45263"
+# Distinct Hiding Face palette: warm craft gold + deep obsidian ink contour (clearly distinct from HF orange/yellow)
+GOLD = "#F5C542"
+CREAM_HIGHLIGHT = "#FFF8E1"
+INK = "#161B26"
+HAND_FILL = "#F5C542"
+SLATE_ACCENT = "#2D3748"
 PAPER = "#FFFFFF"
 DARK_BG = "#0E1116"
 SLATE_MUTED = "#A7B2C4"
@@ -154,43 +155,46 @@ def _peeking_hand_cmds() -> list[tuple[str, list[tuple[float, float]]]]:
 
 
 def build_primary_svg() -> str:
-    """Studio-grade flat-vector parody mark on a 256x256 integer grid (< 2 KB)."""
+    """Distinct Hiding Face brand mark on a 256x256 integer grid (< 2 KB).
+
+    Clearly distinct from Hugging Face: rounded-squircle badge silhouette,
+    deep obsidian ink contours (#161B26), zero blush dots, a cool sly closed
+    smirk (no open red-tongue grin), and our smooth single-contour diagonal
+    hands with one sharp eye peeking playfully through the parted fingers.
+    """
     left_hand = _transform_path(_closed_hand_cmds(), ox=59, oy=150, deg=45.0, mirror_x=False, scale=1.08)
     right_hand = _transform_path(_peeking_hand_cmds(), ox=197, oy=150, deg=-45.0, mirror_x=True, scale=1.08)
 
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
         'width="256" height="256" role="img" '
-        'aria-label="Hiding Face logo: smiling yellow face hiding behind two smooth curved hands with one eye peeking through parted fingers">'
-        # Sunny yellow round face with warm tangerine contour
-        f'<circle cx="128" cy="128" r="96" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="13"/>'
-        # Soft rosy blush cheeks peeking beneath both palms
-        f'<ellipse cx="75" cy="177" rx="14" ry="10" fill="{BLUSH}"/>'
-        f'<ellipse cx="181" cy="177" rx="14" ry="10" fill="{BLUSH}"/>'
-        # Compact happy charcoal smile + coral tongue cleanly centered below hands
-        f'<path fill="{INK}" d="M93 175C108 183 148 183 163 175C160 200 146 212 128 212C110 212 96 200 93 175Z"/>'
-        f'<path fill="{TONGUE}" d="M111 202C116 193 123 193 128 197C133 193 140 193 145 202C138 209 118 209 111 202Z"/>'
-        # Playful peeking dark eye centered cleanly inside the natural parted-finger gap
-        f'<ellipse cx="149" cy="119" rx="10" ry="12" fill="{INK}"/>'
-        f'<circle cx="146" cy="115" r="3.6" fill="{PAPER}"/>'
-        # Single-contour smooth Bezier cartoon hands (zero jagged seams or wrist elbows)
-        f'<path d="{left_hand} {right_hand}" fill="{YELLOW}" stroke="{TANGERINE}" '
-        'stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>'
+        'aria-label="Hiding Face logo: obsidian-outlined gold squircle face with a sly smirk hiding behind two diagonal hands with one peeking eye">'
+        # Distinct soft organic oval silhouette with crisp obsidian ink contour (neither HF orange circle nor boxy Lego head)
+        f'<ellipse cx="128" cy="129" rx="93" ry="98" fill="{GOLD}" stroke="{INK}" stroke-width="13"/>'
+        # Cool, confident closed sly smirk (distinct from wide open grin; zero red tongue or blush)
+        f'<path fill="none" stroke="{INK}" stroke-width="11" stroke-linecap="round" '
+        'd="M96 184C112 197 146 196 164 180"/>'
+        # Playful angled peeking eye + subtle brow centered cleanly in right hand's V-gap
+        f'<path fill="none" stroke="{INK}" stroke-width="6.5" stroke-linecap="round" d="M138 100L158 96"/>'
+        f'<ellipse cx="149" cy="119" rx="10" ry="11.5" fill="{INK}"/>'
+        f'<circle cx="146" cy="115" r="3.5" fill="{PAPER}"/>'
+        # Single-contour smooth Bezier diagonal hands with obsidian ink contour
+        f'<path d="{left_hand} {right_hand}" fill="{HAND_FILL}" stroke="{INK}" '
+        'stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>'
         "</svg>"
     )
 
 
 def build_mono_svg() -> str:
-    """Single-ink currentColor mark (< 1 KB) using the same smooth Bezier hands."""
+    """Single-ink currentColor mark (< 1 KB) preserving the squircle + diagonal hands."""
     lh = _transform_path(_closed_hand_cmds(), ox=59, oy=150, deg=45.0, mirror_x=False, scale=1.08)
     rh = _transform_path(_peeking_hand_cmds(), ox=197, oy=150, deg=-45.0, mirror_x=True, scale=1.08)
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
         'width="256" height="256" role="img" aria-label="Hiding Face monochrome mark">'
-        '<path fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" '
-        'd="M58 64A96 96 0 0 1 198 64 M76 208A96 96 0 0 0 180 208"/>'
-        '<path fill="currentColor" d="M94 176C108 184 148 184 162 176C159 199 146 210 128 210C110 210 97 199 94 176Z"/>'
-        '<ellipse cx="149" cy="119" rx="9.5" ry="11" fill="currentColor"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" '
+        'd="M52 56C65 36 84 30 128 30C172 30 191 36 204 56 M76 222C94 226 162 226 180 222 M96 184C112 197 146 196 164 180"/>'
+        '<circle cx="149" cy="119" r="10" fill="currentColor"/>'
         f'<path d="{lh} {rh}" fill="currentColor"/>'
         "</svg>"
     )
@@ -203,11 +207,11 @@ def build_favicon_svg() -> str:
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
         'width="64" height="64" role="img" aria-label="Hiding Face icon">'
-        f'<circle cx="32" cy="32" r="25" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="4"/>'
-        f'<path fill="{INK}" d="M23 44C27 46 37 46 41 44C40 50 36 53 32 53C28 53 24 50 23 44Z"/>'
+        f'<ellipse cx="32" cy="32" rx="24" ry="26" fill="{GOLD}" stroke="{INK}" stroke-width="4"/>'
+        f'<path fill="none" stroke="{INK}" stroke-width="3.4" stroke-linecap="round" d="M24 46C28 50 37 50 41 45"/>'
         f'<circle cx="37.5" cy="30" r="3" fill="{INK}"/>'
         f'<circle cx="36.5" cy="29" r="1.1" fill="{PAPER}"/>'
-        f'<path d="{lh} {rh}" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="2.2" stroke-linejoin="round"/>'
+        f'<path d="{lh} {rh}" fill="{HAND_FILL}" stroke="{INK}" stroke-width="2.2" stroke-linejoin="round"/>'
         "</svg>"
     )
 
@@ -284,7 +288,7 @@ def build_og_image(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     img = Image.new("RGBA", (w, h), DARK_BG)
     draw = ImageDraw.Draw(img)
 
-    draw.rectangle([0, 0, 16, h], fill=YELLOW)
+    draw.rectangle([0, 0, 16, h], fill=GOLD)
     draw.rectangle([80, 520, 1120, 522], fill="#242C3D")
 
     mark_size = 284
@@ -305,13 +309,13 @@ def build_og_image(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     f_org = load_font(bold=False, size=24)
 
     draw.text((80, 136), "Hiding Face", font=f_title, fill="#FFFFFF")
-    draw.text((80, 248), "Peer-to-peer AI model distribution", font=f_sub, fill="#E6ECF5")
-    draw.text((80, 296), "built for TRACE Act compliance", font=f_sub, fill="#E6ECF5")
-    draw.text((80, 344), "with zero PII on peers or hubs.", font=f_sub, fill=YELLOW)
+    draw.text((80, 248), "Decentralized P2P model distribution", font=f_sub, fill="#E6ECF5")
+    draw.text((80, 296), "and crypto-paid inference framework", font=f_sub, fill="#E6ECF5")
+    draw.text((80, 344), "built for TRACE compliance, zero PII.", font=f_sub, fill=GOLD)
 
     draw.text(
         (80, 548),
-        "Merkle P2P  ·  Adaptive Policy Packs  ·  Ed25519 Blinded Attestations",
+        "Merkle P2P  ·  HTTP 402 Crypto Inference  ·  Ed25519 Blinded KYC",
         font=f_fact,
         fill=SLATE_MUTED,
     )

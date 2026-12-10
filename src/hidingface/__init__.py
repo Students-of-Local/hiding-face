@@ -1,16 +1,21 @@
-"""Hiding Face: Decentralized, TRACE-compliant AI model distribution framework.
+"""Hiding Face: Extensible P2P model distribution and crypto-paid inference framework.
 
-Drop-in Python SDK for publishing, verifying, classifying, and pulling AI
-models over peer-to-peer content-addressed swarms with zero PII on peers.
+Provides clean, pluggable Python seams for:
+- Content-addressed SHA-256 Merkle model packing and P2P swarm transfer
+- Adaptive TRACE Act (H.R. 11301) declarative compliance policies
+- Zero-PII Ed25519 Compliance Attestation Tokens and hash-chained receipts
+- Direct peer-to-peer model inference with HTTP 402 EVM crypto settlement
 """
 
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Callable
 
 from hidingface.attestation import (
     AttestationError,
+    AttestationProvider,
     LocalEd25519IAP,
     ReceiptLedger,
     TrustedIssuerKey,
@@ -25,6 +30,31 @@ from hidingface.crypto import (
     create_blinded_commitment,
     generate_merkle_proof,
     verify_merkle_proof,
+)
+from hidingface.inference import (
+    EchoTestBackend,
+    InferenceBackend,
+    InferenceClient,
+    InferenceNode,
+    InferenceRequest,
+    InferenceResponse,
+    OpenAICompatibleBackend,
+    PaymentRequiredError,
+)
+from hidingface.payments import (
+    DEFAULT_USDC_CONTRACTS,
+    CryptoPaymentProof,
+    EvmJsonRpcVerifier,
+    InferenceInvoice,
+    PaymentError,
+    PaymentVerifier,
+    PricingSchedule,
+    SignedVoucherVerifier,
+    SpentPaymentStore,
+    create_onchain_tx_proof,
+    create_signed_voucher_proof,
+    issue_invoice,
+    validate_evm_address,
 )
 from hidingface.policy import (
     DEFAULT_POLICY_NAME,
@@ -48,28 +78,46 @@ from hidingface.types import (
     TransferAction,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
     "AssuranceLevel",
     "AttestationError",
+    "AttestationProvider",
     "ComplianceAttestationToken",
     "ComplianceDeniedError",
     "ComplianceReceipt",
     "ComplianceTier",
+    "CryptoPaymentProof",
     "DEFAULT_CHUNK_SIZE",
     "DEFAULT_POLICY_NAME",
+    "DEFAULT_USDC_CONTRACTS",
+    "EchoTestBackend",
+    "EvmJsonRpcVerifier",
+    "InferenceBackend",
+    "InferenceClient",
+    "InferenceInvoice",
+    "InferenceNode",
+    "InferenceRequest",
+    "InferenceResponse",
     "KeyPair",
     "LocalEd25519IAP",
     "ModelManifest",
     "ModelMetadata",
     "ModelStore",
+    "OpenAICompatibleBackend",
+    "PaymentError",
+    "PaymentRequiredError",
+    "PaymentVerifier",
     "PolicyDecision",
     "PolicyRulepack",
+    "PricingSchedule",
     "PullReport",
     "ReceiptLedger",
     "SecurityError",
+    "SignedVoucherVerifier",
+    "SpentPaymentStore",
     "SwarmClient",
     "SwarmError",
     "SwarmNode",
@@ -78,17 +126,22 @@ __all__ = [
     "TrustedIssuerRegistry",
     "compute_merkle_root",
     "create_blinded_commitment",
+    "create_onchain_tx_proof",
+    "create_signed_voucher_proof",
     "decode_token_header",
     "default_data_dir",
     "encode_token_header",
     "evaluate_manifest",
     "evaluate_metadata",
     "generate_merkle_proof",
+    "infer",
     "inspect_weight_file_safety",
+    "issue_invoice",
     "list_bundled_policies",
     "load_policy",
     "publish",
     "pull",
+    "validate_evm_address",
     "verify",
     "verify_attestation_token",
     "verify_merkle_proof",
@@ -150,6 +203,38 @@ def pull(
             seed_peers=peers,
             attestation=attestation,
             output_dir=output_dir,
+        )
+    )
+
+
+def infer(
+    provider_url: str,
+    model_id: str,
+    prompt: str,
+    max_tokens: int = 256,
+    temperature: float = 0.2,
+    system_prompt: str = "",
+    attestation: ComplianceAttestationToken | None = None,
+    payment_proof: CryptoPaymentProof | None = None,
+    payment_callback: Callable[[InferenceInvoice], CryptoPaymentProof] | None = None,
+    proxy_url: str | None = None,
+) -> InferenceResponse:
+    """Run P2P inference against a provider peer with optional crypto settlement."""
+    client = InferenceClient(proxy_url=proxy_url)
+    req = InferenceRequest(
+        model_id=model_id,
+        prompt=prompt,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        system_prompt=system_prompt,
+    )
+    return asyncio.run(
+        client.infer(
+            provider_url=provider_url,
+            request=req,
+            attestation=attestation,
+            payment_proof=payment_proof,
+            payment_callback=payment_callback,
         )
     )
 

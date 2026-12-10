@@ -31,20 +31,18 @@ DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 INLINE_LOGO_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="38" height="38" '
     'role="img" aria-label="Hiding Face logo">'
-    '<circle cx="128" cy="128" r="96" fill="#FFD21E" stroke="#ED8700" stroke-width="13"/>'
-    '<ellipse cx="75" cy="177" rx="14" ry="10" fill="#FFA047"/>'
-    '<ellipse cx="181" cy="177" rx="14" ry="10" fill="#FFA047"/>'
-    '<path fill="#252936" d="M93 175C108 183 148 183 163 175C160 200 146 212 128 212C110 212 96 200 93 175Z"/>'
-    '<path fill="#F45263" d="M111 202C116 193 123 193 128 197C133 193 140 193 145 202C138 209 118 209 111 202Z"/>'
-    '<ellipse cx="149" cy="119" rx="10" ry="12" fill="#252936"/>'
-    '<circle cx="146" cy="115" r="3.6" fill="#FFFFFF"/>'
+    '<ellipse cx="128" cy="129" rx="93" ry="98" fill="#F5C542" stroke="#161B26" stroke-width="13"/>'
+    '<path fill="none" stroke="#161B26" stroke-width="11" stroke-linecap="round" d="M96 184C112 197 146 196 164 180"/>'
+    '<path fill="none" stroke="#161B26" stroke-width="6.5" stroke-linecap="round" d="M138 100L158 96"/>'
+    '<ellipse cx="149" cy="119" rx="10" ry="11.5" fill="#161B26"/>'
+    '<circle cx="146" cy="115" r="3.5" fill="#FFFFFF"/>'
     '<path d="M37 172C23 158 22 142 34 129L43 114C50 104 62 113 55 123L48 132L80 99C87 91 98 102 90 109L64 135'
     'L95 105C102 97 112 106 104 114L74 145L101 117C109 110 118 119 111 127L82 156L103 134C111 127 119 135 112 143'
     'L80 175C67 187 51 187 37 172Z '
     'M219 172C233 158 234 142 222 129L214 115C207 105 195 114 202 124L208 132L182 95C175 87 163 95 170 103'
     'L192 133L168 100C161 91 150 100 157 108L186 143C189 148 186 152 180 152L143 135C133 132 128 145 137 148'
     'L177 161L145 152C135 148 131 160 140 164L176 177C192 185 207 184 219 172Z" '
-    'fill="#FFD21E" stroke="#ED8700" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>'
+    'fill="#F5C542" stroke="#161B26" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>'
     "</svg>"
 )
 

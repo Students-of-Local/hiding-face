@@ -16,6 +16,22 @@ from hidingface.attestation import (
     verify_attestation_token,
 )
 from hidingface.crypto import KeyPair
+from hidingface.inference import (
+    EchoTestBackend,
+    InferenceClient,
+    InferenceNode,
+    InferenceRequest,
+    OpenAICompatibleBackend,
+    PaymentRequiredError,
+)
+from hidingface.payments import (
+    CryptoPaymentProof,
+    EvmJsonRpcVerifier,
+    InferenceInvoice,
+    PricingSchedule,
+    SignedVoucherVerifier,
+    create_onchain_tx_proof,
+)
 from hidingface.policy import (
     DEFAULT_POLICY_NAME,
     evaluate_manifest,
@@ -270,6 +286,119 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 
 
+def _cmd_provide(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    policy = load_policy(args.policy)
+    registry = TrustedIssuerRegistry.load(store.state_dir / "trusted_issuers.json")
+    ledger = ReceiptLedger(store.state_dir / "receipts.jsonl")
+    provider_key = _load_or_create_keypair(store.state_dir / "provider_key.json")
+
+    backend = (
+        EchoTestBackend()
+        if args.backend == "echo"
+        else OpenAICompatibleBackend(
+            base_url=args.upstream_url,
+            api_key=args.upstream_api_key,
+            upstream_model_override=args.upstream_model,
+        )
+    )
+
+    pricing: PricingSchedule | None = None
+    verifier = None
+    if args.price_per_1k > 0 or args.min_price > 0:
+        if not args.payout_address:
+            raise ValueError("Paid inference requires --payout-address (0x... EVM address).")
+        pricing = PricingSchedule(
+            recipient_address=args.payout_address,
+            asset=args.asset,
+            chain_id=args.chain_id,
+            price_per_1k_tokens_atomic=args.price_per_1k,
+            min_request_atomic=args.min_price,
+            token_contract=args.token_contract,
+        )
+        if args.rpc_url:
+            verifier = EvmJsonRpcVerifier(rpc_url=args.rpc_url, min_confirmations=args.min_confirmations)
+        elif args.allow_vouchers:
+            verifier = SignedVoucherVerifier(allow_any_valid_key=True)
+        else:
+            raise ValueError("Paid inference requires --rpc-url for on-chain verification or --allow-vouchers.")
+
+    node = InferenceNode(
+        store=store,
+        policy=policy,
+        backend=backend,
+        pricing=pricing,
+        payment_verifier=verifier,
+        trusted_issuers=registry,
+        ledger=ledger,
+        provider_key=provider_key,
+        host=args.host,
+        port=args.port,
+    )
+
+    async def _run() -> None:
+        url = await node.start()
+        price_desc = "free" if pricing is None else f"{pricing.price_per_1k_tokens_atomic} {pricing.asset} atomic/1k tok -> {pricing.recipient_address}"
+        print(f"Hiding Face inference provider listening at {url} (policy={policy.policy_id}, pricing={price_desc})", flush=True)
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await node.stop()
+
+    try:
+        asyncio.run(_run())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _cmd_quote(args: argparse.Namespace) -> int:
+    client = InferenceClient(proxy_url=args.proxy)
+    inv = asyncio.run(client.quote(args.provider, args.model, max_tokens=args.max_tokens))
+    if inv is None:
+        print(json.dumps({"free": True, "model_id": args.model}, indent=2))
+        return 0
+    out = json.dumps(inv.to_dict(), indent=2) + "\n"
+    if args.out:
+        Path(args.out).write_text(out, encoding="utf-8")
+    print(out, end="")
+    return 0
+
+
+def _cmd_infer(args: argparse.Namespace) -> int:
+    token: ComplianceAttestationToken | None = None
+    if args.attestation:
+        token = ComplianceAttestationToken.from_dict(json.loads(Path(args.attestation).read_text(encoding="utf-8")))
+
+    proof: CryptoPaymentProof | None = None
+    if args.payment_proof:
+        proof = CryptoPaymentProof.from_dict(json.loads(Path(args.payment_proof).read_text(encoding="utf-8")))
+    elif args.tx_hash and args.invoice:
+        inv = InferenceInvoice.from_dict(json.loads(Path(args.invoice).read_text(encoding="utf-8")))
+        proof = create_onchain_tx_proof(inv, args.tx_hash)
+
+    client = InferenceClient(proxy_url=args.proxy)
+    req = InferenceRequest(
+        model_id=args.model,
+        prompt=args.prompt,
+        max_tokens=args.max_tokens,
+        temperature=args.temperature,
+        system_prompt=args.system,
+    )
+    try:
+        resp = asyncio.run(client.infer(args.provider, req, attestation=token, payment_proof=proof))
+        print(json.dumps(resp.to_dict(), indent=2))
+        return 0
+    except PaymentRequiredError as exc:
+        out = {"error": "PAYMENT_REQUIRED", "message": str(exc)}
+        if exc.invoice is not None:
+            out["invoice"] = exc.invoice.to_dict()
+        print(json.dumps(out, indent=2))
+        return 2
+
+
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
         "project": "Hiding Face",
@@ -385,12 +514,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_rcpt.add_argument("--limit", type=int, default=50)
     p_rcpt.set_defaults(func=_cmd_receipts)
 
-    p_srv = sub.add_parser("serve", help="Run a decentralized P2P swarm peer node.")
+    p_srv = sub.add_parser("serve", help="Run a decentralized P2P weight swarm peer node.")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=7744)
     p_srv.add_argument("--policy", default=DEFAULT_POLICY_NAME)
     p_srv.add_argument("--peer", action="append", default=[], help="Known peer URLs advertised over PEX.")
     p_srv.set_defaults(func=_cmd_serve)
+
+    p_prov = sub.add_parser("provide", help="Provide P2P model inference to peers (free or paid with EVM crypto).")
+    p_prov.add_argument("--host", default="127.0.0.1")
+    p_prov.add_argument("--port", type=int, default=7755)
+    p_prov.add_argument("--policy", default=DEFAULT_POLICY_NAME)
+    p_prov.add_argument("--backend", default="openai", choices=["openai", "echo"], help="Inference backend adapter.")
+    p_prov.add_argument("--upstream-url", default="http://127.0.0.1:8080", help="OpenAI-compatible server (llama-server/Ollama/vLLM).")
+    p_prov.add_argument("--upstream-api-key", default="", help="Optional API key for upstream server.")
+    p_prov.add_argument("--upstream-model", default=None, help="Optional upstream model name override.")
+    p_prov.add_argument("--payout-address", default="", help="Provider EVM address (0x...) to receive ETH/USDC payments.")
+    p_prov.add_argument("--asset", default="USDC", choices=["ETH", "USDC"])
+    p_prov.add_argument("--chain-id", type=int, default=8453, help="EVM chain ID (8453=Base, 1=Ethereum, 42161=Arbitrum, 10=Optimism, 137=Polygon).")
+    p_prov.add_argument("--price-per-1k", type=int, default=0, help="Atomic units per 1,000 max_tokens (USDC=6 decimals, ETH=wei).")
+    p_prov.add_argument("--min-price", type=int, default=0, help="Minimum atomic units per request.")
+    p_prov.add_argument("--token-contract", default="", help="Optional custom ERC-20 contract address.")
+    p_prov.add_argument("--rpc-url", default="", help="EVM JSON-RPC endpoint for verifying on-chain payments.")
+    p_prov.add_argument("--min-confirmations", type=int, default=1)
+    p_prov.add_argument("--allow-vouchers", action="store_true", help="Accept Ed25519 signed payment-channel vouchers.")
+    p_prov.set_defaults(func=_cmd_provide)
+
+    p_quote = sub.add_parser("quote", help="Request an Ed25519-signed crypto inference quote from a peer.")
+    p_quote.add_argument("model", help="Model ID or Merkle root.")
+    p_quote.add_argument("--provider", required=True, help="Provider peer URL.")
+    p_quote.add_argument("--max-tokens", type=int, default=256)
+    p_quote.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL.")
+    p_quote.add_argument("--out", default=None, help="Save signed invoice JSON to file.")
+    p_quote.set_defaults(func=_cmd_quote)
+
+    p_inf = sub.add_parser("infer", help="Run inference on a remote P2P provider peer (with optional crypto payment proof).")
+    p_inf.add_argument("model", help="Model ID or Merkle root.")
+    p_inf.add_argument("--provider", required=True, help="Provider peer URL.")
+    p_inf.add_argument("--prompt", required=True, help="Prompt text.")
+    p_inf.add_argument("--system", default="", help="Optional system prompt.")
+    p_inf.add_argument("--max-tokens", type=int, default=256)
+    p_inf.add_argument("--temperature", type=float, default=0.2)
+    p_inf.add_argument("--attestation", default=None, help="Zero-PII ComplianceAttestationToken JSON (for covered models).")
+    p_inf.add_argument("--invoice", default=None, help="Saved invoice JSON (pair with --tx-hash).")
+    p_inf.add_argument("--tx-hash", default=None, help="Confirmed EVM transaction hash paying the invoice.")
+    p_inf.add_argument("--payment-proof", default=None, help="Path to CryptoPaymentProof JSON.")
+    p_inf.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL.")
+    p_inf.set_defaults(func=_cmd_infer)
 
     p_ui = sub.add_parser("ui", help="Start the local Hiding Face web console (127.0.0.1 only).")
     p_ui.add_argument("--host", default="127.0.0.1")

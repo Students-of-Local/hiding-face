@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="assets/brand/primary.svg" width="128" height="128" alt="Hiding Face logo: smiling yellow face hiding behind two raised hands with one eye peeking through parted fingers">
+  <img src="assets/brand/primary.svg" width="128" height="128" alt="Hiding Face logo: obsidian-outlined gold face with a sly smirk hiding behind two diagonal hands with one peeking eye">
 </p>
 
 <h1 align="center">Hiding Face</h1>
 
 <p align="center">
   <a href="https://github.com/Students-of-Local/hiding-face/actions/workflows/ci.yml"><img src="https://github.com/Students-of-Local/hiding-face/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111622.svg" alt="MIT License"></a>
-  <a href="#support-hiding-face"><img src="https://img.shields.io/badge/donate-crypto-F08B00.svg" alt="Donate with crypto"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161B26.svg" alt="MIT License"></a>
+  <a href="#support-hiding-face"><img src="https://img.shields.io/badge/donate-crypto-F5C542.svg" alt="Donate with crypto"></a>
 </p>
 
-Hiding Face is a decentralized, peer-to-peer AI model distribution framework built to comply with the proposed U.S. TRACE Act (H.R. 11301) while keeping real identities off model hubs and P2P peers.
+Hiding Face is an extensible, decentralized Python framework for peer-to-peer AI model distribution and direct crypto-paid peer inference, built to adapt to the proposed U.S. TRACE Act (H.R. 11301) while keeping personal identity off peers, hubs, and indexes.
 
 <p align="center">
   <img src="assets/brand/ui-screenshot.png" alt="Hiding Face local web console showing stored verified models, active TRACE Act policy, and zero-PII receipt ledger">
@@ -18,15 +18,25 @@ Hiding Face is a decentralized, peer-to-peer AI model distribution framework bui
 
 ## Why Hiding Face exists
 
-On December 9, 2026, U.S. Reps. Josh Gottheimer (D-NJ) and John Moolenaar (R-MI) introduced the **TRACE Act (H.R. 11301)**, proposing banking-style "Know Your Customer" (KYC) identity verification for uploading or downloading covered AI models on centralized hubs such as Hugging Face and GitHub.
+On December 9, 2026, U.S. Reps. Josh Gottheimer (D-NJ) and John Moolenaar (R-MI) introduced the **TRACE Act (H.R. 11301)**, proposing banking-style KYC identity verification for users uploading or downloading covered AI models on centralized hubs such as Hugging Face and GitHub.
 
-Centralizing government IDs on every model repository creates PII honeypots and risks sweeping small local models behind blanket identity walls. Hiding Face separates regulated identity checks from model hosting and weight transfer:
+This repository hosts **zero model weights and zero user data**. It is pure MIT-licensed software designed around five extensible framework seams:
 
-1. **Uncovered local models (`open` tier):** Community models below statutory capability thresholds and outside covered jurisdictions move over P2P with zero account, zero KYC token, and zero tracking.
-2. **Covered models (`covered` tier):** Regulated uploads and downloads are gated fail-closed on the wire using short-lived Ed25519 **Compliance Attestation Tokens (CAT)** issued off-band by a trusted Identity Attestation Provider (IAP). Each token carries a fresh salted commitment and rejects any personal identity fields (`name`, `email`, `ssn`, `passport`, `address`, `ip_address`). Peers verify compliance offline without ever seeing who you are.
-3. **Adaptive JSON policy packs:** Because H.R. 11301 is still in committee and Department of Commerce rulemaking has not been finalized, every threshold lives in versioned JSON rulepacks (`policy/trace-act-hr11301.json`, `policy/strict-zero-trust.json`, `policy/open-local-only.json`). Swap one file to adapt without touching code.
-4. **Zero-trust P2P swarm:** Models are split into SHA-256 content-addressed chunks under a binary Merkle root. Multi-peer downloads verify every chunk on arrival, quarantine peers returning corrupted bytes, and recover automatically from honest peers. Route transfers through Tor or any SOCKS5h proxy with `--proxy socks5h://127.0.0.1:9050`.
-5. **Safe weights by default:** Packing and verification scan both file extensions and magic bytes, blocking `.pkl`, `.pt`, `.pth`, `.ckpt`, `.bin`, raw Python pickle headers, and PyTorch ZIP archives containing `.pkl` entries.
+1. **Zero-trust P2P weight swarm (`hidingface.swarm`, `hidingface.store`):** Models are split into SHA-256 content-addressed chunks under a binary Merkle root. Multi-peer downloads verify every chunk on arrival, quarantine peers returning poisoned bytes, discover peers via Peer Exchange (`/v1/peers`), and support Tor/SOCKS5h routing (`--proxy socks5h://127.0.0.1:9050`).
+2. **Direct P2P crypto-paid inference (`hidingface.inference`, `hidingface.payments`):** Any node can serve local inference (`llama-server`, Ollama, vLLM, Local Studio, or any custom `InferenceBackend`) to other peers and settle directly peer-to-peer in **ETH or USDC** (Ethereum, Base, Arbitrum, Optimism, Polygon) over HTTP `402 Payment Required` with Ed25519-signed invoices, **EIP-681 payment URIs compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet**, on-chain JSON-RPC verification, and replay protection.
+3. **Zero-PII TRACE Act compliance (`hidingface.policy`, `hidingface.attestation`):** Uncovered local models (`open` tier) move anonymously with zero account and zero token. Regulated models (`covered` tier) fail closed unless accompanied by a short-lived Ed25519 **Compliance Attestation Token (CAT)** issued off-band by a trusted Identity Attestation Provider. Tokens reject all PII fields (`name`, `email`, `ssn`, `passport`, `address`, `ip_address`) and log only salted commitments to a hash-chained receipt ledger.
+4. **Adaptive declarative policy packs (`policy/*.json`):** Update statutory thresholds as rulemaking changes by swapping a single JSON file (`trace-act-hr11301`, `strict-zero-trust`, `open-local-only`, or custom JSON).
+5. **Safe weights by default (`hidingface.security`):** Packing and verification inspect both extensions and magic bytes, blocking `.pkl`, `.pt`, `.pth`, `.ckpt`, `.bin`, raw Python pickle headers, PyTorch ZIP pickle payloads, symlinks, and path traversal.
+
+## Framework architecture
+
+| Seam / Protocol | Purpose | Built-in implementations |
+| --- | --- | --- |
+| `InferenceBackend` | Execute local model inference | `OpenAICompatibleBackend` (llama.cpp, Ollama, vLLM), `EchoTestBackend` |
+| `PaymentVerifier` | Verify P2P crypto settlement on HTTP 402 | `EvmJsonRpcVerifier` (native ETH + ERC-20 USDC), `SignedVoucherVerifier` |
+| `AttestationProvider` | Issue zero-PII Ed25519 compliance tokens | `LocalEd25519IAP` (pluggable for external OIDC/eID/KYC IAPs) |
+| `PolicyRulepack` | Classify `open` / `covered` / `blocked` models | `trace-act-hr11301.json`, `strict-zero-trust.json`, `open-local-only.json` |
+| `SwarmNode` / `SwarmClient` | Content-addressed Merkle P2P weight swarm | Multi-peer striping, PEX, quarantine, RFC 1928 SOCKS5h/Tor client |
 
 ## Quick start
 
@@ -36,51 +46,54 @@ Requires Python 3.11 or newer.
 pip install -e .
 ```
 
-Pack and sign a local safe model (`.gguf`, `.safetensors`, or `.onnx`):
+### 1. Distribute and pull models over P2P
 
 ```sh
+# Pack and sign a safe local weight file (.gguf, .safetensors, or .onnx)
 hidingface publish ./llama-local-8b.gguf \
   --id community/llama-local-8b \
   --origin US \
   --params 8.0 \
   --sign
-```
 
-Start a decentralized P2P peer node:
-
-```sh
+# Serve chunks over P2P
 hidingface serve --host 127.0.0.1 --port 7744 --policy trace-act-hr11301
-```
 
-Pull and verify the model from one or more peers (anonymous for `open` models; pass `--proxy socks5h://127.0.0.1:9050` for Tor routing):
-
-```sh
+# Pull and verify from peers (add --proxy socks5h://127.0.0.1:9050 for Tor)
 hidingface pull community/llama-local-8b --peer http://127.0.0.1:7744
-```
 
-Run it directly with `llama.cpp` or any local runtime:
-
-```sh
+# Run locally with llama.cpp
 llama-cli -m "$(hidingface path community/llama-local-8b)/llama-local-8b.gguf"
 ```
 
-Open the loopback-only local dashboard:
+### 2. Provide and pay for P2P inference with crypto (Rainbow Wallet / EVM)
+
+```sh
+# Provider: serve local llama-server/Ollama/vLLM and accept USDC on Base (chain 8453)
+hidingface provide \
+  --backend openai \
+  --upstream-url http://127.0.0.1:8080 \
+  --payout-address 0xYourProviderAddressHere \
+  --asset USDC \
+  --chain-id 8453 \
+  --price-per-1k 50000 \
+  --rpc-url https://mainnet.base.org
+
+# Requester: get a signed HTTP 402 quote containing an EIP-681 URI for Rainbow Wallet
+hidingface quote community/llama-local-8b --provider http://127.0.0.1:7755 --out invoice.json
+
+# Pay the EIP-681 URI in Rainbow Wallet / MetaMask / Rabby, then submit the tx hash
+hidingface infer community/llama-local-8b \
+  --provider http://127.0.0.1:7755 \
+  --prompt "Explain content-addressed Merkle trees." \
+  --invoice invoice.json \
+  --tx-hash 0xYourConfirmedTxHash
+```
+
+### 3. Local web console
 
 ```sh
 hidingface ui
-```
-
-## Covered models and zero-PII attestations
-
-When a model meets a policy threshold (for example, `>= 100B` parameters or a covered origin under `policy/trace-act-hr11301.json`), peers enforce HTTP `403 COMPLIANCE_ATTESTATION_REQUIRED` unless the caller presents a valid Ed25519 CAT from a trusted IAP:
-
-```sh
-# Local dev/test IAP example (production uses an external regulated IAP)
-hidingface attest mint-dev --subject-handle opaque-local-handle --out ./token.json
-hidingface pull frontier/model-120b --peer http://127.0.0.1:7744 --attestation ./token.json
-
-# Verify tamper-evident zero-PII hash-chained receipt ledger
-hidingface receipts
 ```
 
 ## Python SDK
@@ -96,25 +109,32 @@ manifest = hidingface.publish(
     signing_key=hidingface.KeyPair.generate(),
 )
 
-report = hidingface.pull(
-    ref=manifest.merkle_root,
-    peers=["http://127.0.0.1:7744"],
+# Pull weights from peers
+report = hidingface.pull(ref=manifest.merkle_root, peers=["http://127.0.0.1:7744"])
+
+# Call a peer inference node with automatic HTTP 402 settlement callback
+response = hidingface.infer(
+    provider_url="http://127.0.0.1:7755",
+    model_id="community/demo-7b",
+    prompt="Hello from a private peer.",
+    payment_callback=lambda invoice: hidingface.create_signed_voucher_proof(invoice, payer_key),
 )
-print(report.output_dir, report.total_chunks)
+print(response.text)
 ```
 
-## Documentation and resilience
+See runnable examples in [examples/p2p_paid_inference.py](examples/p2p_paid_inference.py) and [examples/custom_backend.py](examples/custom_backend.py).
+
+## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md): Merkle chunking, wire protocol, and zero-PII attestation flow.
+- [P2P Inference & Crypto Payments](docs/INFERENCE.md): HTTP 402 settlement, EIP-681 Rainbow Wallet URIs, ETH/USDC JSON-RPC verification, and replay defense.
 - [Compliance Model](docs/COMPLIANCE.md): Proposed TRACE Act (H.R. 11301) scope and adaptive JSON policy packs.
 - [Decentralization](docs/DECENTRALIZATION.md): Peer Exchange (PEX), Tor/SOCKS5h routing, and multi-forge git mirroring via `scripts/mirror_repo.sh`.
-- [Security Policy](SECURITY.md): Vulnerability reporting, defense boundaries, and honest threat-model limits.
-
-This repository hosts only MIT-licensed code, policy templates, and original vector art. It stores zero model weights and zero personal data.
+- [Security Policy](SECURITY.md): Vulnerability reporting, defense boundaries, and threat-model limits.
 
 ## Support Hiding Face
 
-Hiding Face is free, MIT-licensed open-source software with no venture funding or paywalls. If you want to support ongoing development, you can donate via Ethereum or any EVM-compatible network (ETH, USDC, Base, Arbitrum, Optimism, Polygon):
+Hiding Face is free, MIT-licensed open-source software with no venture funding or paywalls. Support development via Ethereum or any EVM network (ETH, USDC, Base, Arbitrum, Optimism, Polygon; compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet):
 
 ```text
 0x243eeB1ae280044bcAA675185f1907477dfFd6a5

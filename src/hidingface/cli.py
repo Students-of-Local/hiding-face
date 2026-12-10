@@ -44,6 +44,12 @@ from hidingface.inference import (
     OpenAICompatibleBackend,
     PaymentRequiredError,
 )
+from hidingface.integrations import (
+    HidingFaceMcpServer,
+    LocalOpenAIGateway,
+    install_git_hook,
+    resolve_model,
+)
 from hidingface.payments import (
     CryptoPaymentProof,
     EvmJsonRpcVerifier,
@@ -983,6 +989,82 @@ def _cmd_pi(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_gateway(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
+    backend = (
+        EchoTestBackend()
+        if args.backend == "echo"
+        else OpenAICompatibleBackend(base_url=args.upstream_url)
+    )
+    gw = LocalOpenAIGateway(
+        store=store,
+        policy=policy,
+        remote_provider_url=args.provider,
+        local_backend=backend,
+        encrypt_remote=not args.no_encrypt,
+        proxy_url=args.proxy,
+        host=args.host,
+        port=args.port,
+    )
+
+    async def _run() -> None:
+        url = await gw.start()
+        print(
+            json.dumps(
+                {
+                    "status": "listening",
+                    "openai_base_url": f"{url}/v1",
+                    "remote_provider_url": args.provider,
+                    "e2ee_default": not args.no_encrypt,
+                    "zero_pii_logging": True,
+                },
+                indent=2,
+            ),
+            flush=True,
+        )
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await gw.stop()
+
+    try:
+        asyncio.run(_run())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _cmd_resolve(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
+    res = resolve_model(
+        ref=args.ref,
+        store=store,
+        policy=policy,
+        output_dir=Path(args.out) if args.out else None,
+        allow_untrusted_custom=not args.strict_trust,
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    server = HidingFaceMcpServer(store=store, repo_root=Path(args.repo))
+    return server.serve_stdio()
+
+
+def _cmd_hooks(args: argparse.Namespace) -> int:
+    if args.hooks_cmd == "install":
+        hook_path = install_git_hook(Path(args.repo), hook=args.hook, iterations=args.iterations)
+        print(json.dumps({"installed": True, "hook": args.hook, "path": str(hook_path)}, indent=2))
+        return 0
+    return 1
+
+
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
         "project": "Hiding Face",
@@ -1355,6 +1437,36 @@ def build_parser() -> argparse.ArgumentParser:
     p_pirun.add_argument("--proxy", default=None)
     p_pirun.add_argument("--policy", action="append", default=None)
     p_pi.set_defaults(func=_cmd_pi)
+
+    p_gw = sub.add_parser("gateway", help="Start a drop-in OpenAI-compatible local privacy gateway (OPENAI_BASE_URL=http://127.0.0.1:8787/v1).")
+    p_gw.add_argument("--host", default="127.0.0.1")
+    p_gw.add_argument("--port", type=int, default=8787)
+    p_gw.add_argument("--provider", default=None, help="Optional remote P2P InferenceNode URL (encrypted with Hybrid PQ E2EE by default).")
+    p_gw.add_argument("--no-encrypt", action="store_true", help="Disable Hybrid PQ E2EE when calling a remote provider.")
+    p_gw.add_argument("--backend", default="echo", choices=["echo", "openai"])
+    p_gw.add_argument("--upstream-url", default="http://127.0.0.1:8080")
+    p_gw.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL.")
+    p_gw.add_argument("--policy", action="append", default=None)
+    p_gw.set_defaults(func=_cmd_gateway)
+
+    p_res = sub.add_parser("resolve", help="Verify and assemble a local model path (drop-in replacement for snapshot_download).")
+    p_res.add_argument("ref", help="Model ID or Merkle root.")
+    p_res.add_argument("--out", default=None, help="Output directory for verified assembled model.")
+    p_res.add_argument("--strict-trust", action="store_true", help="Refuse untrusted custom models unless pinned or quorum-verified.")
+    p_res.add_argument("--policy", action="append", default=None)
+    p_res.set_defaults(func=_cmd_resolve)
+
+    p_mcp = sub.add_parser("mcp", help="Run Hiding Face's zero-dependency Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.")
+    p_mcp.add_argument("--repo", default=".", help="Repository path for MCP CI tool calls.")
+    p_mcp.set_defaults(func=_cmd_mcp)
+
+    p_hk = sub.add_parser("hooks", help="Install local Git hooks running Hiding Face's ultrafast decentralized CI gate.")
+    hk_sub = p_hk.add_subparsers(dest="hooks_cmd", required=True)
+    p_hki = hk_sub.add_parser("install", help="Install a pre-push or pre-commit hook.")
+    p_hki.add_argument("--hook", default="pre-push", choices=["pre-push", "pre-commit"])
+    p_hki.add_argument("--repo", default=".")
+    p_hki.add_argument("--iterations", type=int, default=8)
+    p_hk.set_defaults(func=_cmd_hooks)
 
     p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Hiding Face.")
     p_don.add_argument("--json", action="store_true", help="Output donation details as JSON.")

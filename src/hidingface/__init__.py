@@ -133,6 +133,14 @@ from hidingface.inference import (
     OpenAICompatibleBackend,
     PaymentRequiredError,
 )
+from hidingface.integrations import (
+    HidingFaceMcpServer,
+    IntegrationError,
+    LocalOpenAIGateway,
+    ResolvedModel,
+    install_git_hook,
+    resolve_model,
+)
 from hidingface.payments import (
     DEFAULT_USDC_CONTRACTS,
     CryptoPaymentProof,
@@ -214,10 +222,16 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "__version__",
+    "HidingFaceMcpServer",
+    "IntegrationError",
+    "LocalOpenAIGateway",
+    "ResolvedModel",
+    "install_git_hook",
+    "resolve_model",
     "CIMeshError",
     "CINodePausedError",
     "DecentralizedMeshMergeResult",

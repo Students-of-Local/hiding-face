@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from hidingface._io import atomic_write_bytes, atomic_write_text
@@ -187,17 +188,28 @@ class ModelStore:
             file_hasher = hashlib.sha256()
             idx = 0
             total_size = 0
-            with abs_file.open("rb") as fh:
+            workers = max(1, min(8, os.cpu_count() or 4))
+            batch_limit = workers * 2
+            with abs_file.open("rb") as fh, ThreadPoolExecutor(max_workers=workers) as pool:
                 while True:
-                    buf = fh.read(chunk_size)
-                    if not buf:
+                    batch: list[bytes] = []
+                    for _ in range(batch_limit):
+                        buf = fh.read(chunk_size)
+                        if not buf:
+                            break
+                        batch.append(buf)
+                    if not batch:
                         break
-                    digest = self.put_chunk(buf)
-                    chunks.append(ChunkRef(index=idx, sha256=digest, size=len(buf)))
-                    all_chunk_hashes.append(digest)
-                    file_hasher.update(buf)
-                    total_size += len(buf)
-                    idx += 1
+                    if len(batch) == 1:
+                        digests = [self.put_chunk(batch[0])]
+                    else:
+                        digests = list(pool.map(self.put_chunk, batch))
+                    for buf, digest in zip(batch, digests):
+                        chunks.append(ChunkRef(index=idx, sha256=digest, size=len(buf)))
+                        all_chunk_hashes.append(digest)
+                        file_hasher.update(buf)
+                        total_size += len(buf)
+                        idx += 1
 
             file_sha = file_hasher.hexdigest()
             entries.append(
@@ -289,6 +301,7 @@ class ModelStore:
                 errors.append(str(exc))
 
         all_chunk_hashes: list[str] = []
+        chunks_to_verify: list[ChunkRef] = []
         for entry in manifest.files:
             try:
                 sanitize_relative_path(entry.path)
@@ -298,14 +311,29 @@ class ModelStore:
             for chunk in entry.chunks:
                 all_chunk_hashes.append(chunk.sha256)
                 if check_chunks_present:
-                    try:
-                        raw = self.get_chunk(chunk.sha256)
-                        if len(raw) != chunk.size:
-                            errors.append(
-                                f"Chunk {chunk.sha256[:12]} size mismatch: expected {chunk.size}, got {len(raw)}."
-                            )
-                    except (FileNotFoundError, SecurityError) as exc:
-                        errors.append(str(exc))
+                    chunks_to_verify.append(chunk)
+
+        if check_chunks_present and chunks_to_verify:
+            def _verify_one(c: ChunkRef) -> str | None:
+                try:
+                    raw = self.get_chunk(c.sha256)
+                    if len(raw) != c.size:
+                        return f"Chunk {c.sha256[:12]} size mismatch: expected {c.size}, got {len(raw)}."
+                    return None
+                except (FileNotFoundError, SecurityError) as exc:
+                    return str(exc)
+
+            if len(chunks_to_verify) >= 4:
+                workers = max(1, min(8, os.cpu_count() or 4))
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    for err in pool.map(_verify_one, chunks_to_verify):
+                        if err is not None:
+                            errors.append(err)
+            else:
+                for c in chunks_to_verify:
+                    err = _verify_one(c)
+                    if err is not None:
+                        errors.append(err)
 
         try:
             computed_root = compute_merkle_root(all_chunk_hashes, hash_alg=manifest.hash_alg)

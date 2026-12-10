@@ -156,6 +156,12 @@ hidf catalog show
 hidf e2ee keygen
 hidf swarm-mesh create --name courage-security-swarm --kind agent_swarm
 hidf infer courage/courage-1.7b --provider http://127.0.0.1:7755 --prompt "Audit this module." --encrypt
+
+# Drop-in integrations: OpenAI-compatible privacy gateway, verified model resolver, MCP stdio server, and Git hooks
+hidf gateway --port 8787 --provider http://127.0.0.1:7755   # Point OPENAI_BASE_URL=http://127.0.0.1:8787/v1 (E2EE on by default)
+hidf resolve local/my-model-7b --out ./verified_model       # Safe Merkle-verified replacement for snapshot_download
+hidf mcp                                                    # Zero-dependency MCP JSON-RPC 2.0 stdio server for AI agents/IDEs
+hidf hooks install --hook pre-push                          # Automatic local decentralized CI gate on git push
 ```
 
 ### 5. Local protocol workbench

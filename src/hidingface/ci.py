@@ -223,6 +223,34 @@ class UltrafastCIRunner:
         )
         return CICheckResult("amorphous_fuzz", res.passed, (time.perf_counter() - t0) * 1000, False, summary)
 
+    def _run_malware_gate_cached(self, tree_root: str, non_test_files: dict[str, bytes]) -> CICheckResult:
+        t0 = time.perf_counter()
+        cache_key = sha256_hex(f"malware_gate:v1:{tree_root}".encode("utf-8"))
+        cached = self._read_cache(cache_key)
+        if cached and cached.get("passed"):
+            return CICheckResult("malware_gate", True, (time.perf_counter() - t0) * 1000, True, str(cached["summary"]))
+        mal_ok, mal_findings = scan_source_tree_for_malware(non_test_files)
+        summary = "Source tree malware gate passed." if mal_ok else "; ".join(mal_findings[:3])
+        if mal_ok:
+            self._write_cache(cache_key, {"passed": True, "summary": summary})
+        return CICheckResult("malware_gate", mal_ok, (time.perf_counter() - t0) * 1000, False, summary)
+
+    def _run_non_vacuous_cached(self, tree_root: str, files: dict[str, bytes]) -> CICheckResult:
+        t0 = time.perf_counter()
+        cache_key = sha256_hex(f"non_vacuous:v1:{tree_root}".encode("utf-8"))
+        cached = self._read_cache(cache_key)
+        if cached and cached.get("passed"):
+            return CICheckResult("non_vacuous_tests", True, (time.perf_counter() - t0) * 1000, True, str(cached["summary"]))
+        nv_ok, real_asserts, nv_findings = audit_test_tree_non_vacuous(files)
+        summary = (
+            f"Verified {real_asserts} non-vacuous assertions across test suite."
+            if nv_ok
+            else "; ".join(nv_findings[:3])
+        )
+        if nv_ok:
+            self._write_cache(cache_key, {"passed": True, "summary": summary})
+        return CICheckResult("non_vacuous_tests", nv_ok, (time.perf_counter() - t0) * 1000, False, summary)
+
     def run(
         self,
         amorphous_iterations: int = 12,
@@ -234,56 +262,28 @@ class UltrafastCIRunner:
         verifier_key: KeyPair | None = None,
         baseline_tests_count: int = 0,
     ) -> UltrafastCIRunReport:
-        """Execute fail-fast Stage 0 malware gate + parallel Stage 1 CI DAG."""
+        """Execute fail-fast parallel Stage 0 gates + parallel Stage 1 CI DAG."""
         start_all = time.perf_counter()
         files = collect_repo_source_files(self.repo_root)
         tree_root = compute_tree_root(files)
 
-        # Stage 0: Unbypassable founder-proof malware scan (<10 ms fail-fast)
-        t_mal = time.perf_counter()
-        # Exclude test files that intentionally contain synthetic malware strings/AST patterns
+        # Stage 0: Parallel unbypassable malware gate + non-vacuous test AST audit (fail-fast)
         non_test_files = {k: v for k, v in files.items() if not k.startswith("tests/")}
-        mal_ok, mal_findings = scan_source_tree_for_malware(non_test_files)
-        mal_check = CICheckResult(
-            name="malware_gate",
-            passed=mal_ok,
-            duration_ms=(time.perf_counter() - t_mal) * 1000,
-            cached=False,
-            summary="Source tree malware gate passed." if mal_ok else "; ".join(mal_findings[:3]),
-        )
-        if not mal_ok:
-            return UltrafastCIRunReport(
-                tree_root=tree_root,
-                passed=False,
-                total_duration_ms=(time.perf_counter() - start_all) * 1000,
-                cache_hits=0,
-                tests_count=0,
-                checks=(mal_check,),
-                attestation=None,
-            )
+        with ThreadPoolExecutor(max_workers=2) as stage0_pool:
+            fut_mal = stage0_pool.submit(self._run_malware_gate_cached, tree_root, non_test_files)
+            fut_nv = stage0_pool.submit(self._run_non_vacuous_cached, tree_root, files)
+            mal_check = fut_mal.result()
+            nv_check = fut_nv.result()
 
-        # Stage 0b: Non-vacuous P-vs-NP test quality audit (rejects empty/tautological/skipped tests)
-        t_nv = time.perf_counter()
-        nv_ok, real_asserts, nv_findings = audit_test_tree_non_vacuous(files)
-        nv_check = CICheckResult(
-            name="non_vacuous_tests",
-            passed=nv_ok,
-            duration_ms=(time.perf_counter() - t_nv) * 1000,
-            cached=False,
-            summary=(
-                f"Verified {real_asserts} non-vacuous assertions across test suite."
-                if nv_ok
-                else "; ".join(nv_findings[:3])
-            ),
-        )
-        if not nv_ok:
+        if not mal_check.passed or not nv_check.passed:
+            failed_checks = (mal_check,) if not mal_check.passed else (mal_check, nv_check)
             return UltrafastCIRunReport(
                 tree_root=tree_root,
                 passed=False,
                 total_duration_ms=(time.perf_counter() - start_all) * 1000,
-                cache_hits=0,
+                cache_hits=sum(1 for c in failed_checks if c.cached),
                 tests_count=0,
-                checks=(mal_check, nv_check),
+                checks=failed_checks,
                 attestation=None,
             )
 

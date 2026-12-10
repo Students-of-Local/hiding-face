@@ -51,7 +51,8 @@ def test_ultrafast_ci_fail_fast_malware_and_cached_attestation(tmp_path: Path) -
         sig_alg=sig_alg,
     )
 
-    # 2. Warm run hits content-addressed cache for deterministic checks (hygiene + python_tests),
+    # 2. Warm run hits content-addressed cache for all 4 deterministic checks
+    # (malware_gate + non_vacuous_tests + hygiene + python_tests),
     # while ALWAYS running fresh uncached amorphous mutations!
     r2 = runner.run(
         amorphous_iterations=3,
@@ -63,7 +64,7 @@ def test_ultrafast_ci_fail_fast_malware_and_cached_attestation(tmp_path: Path) -
         baseline_tests_count=1,
     )
     assert r2.passed is True
-    assert r2.cache_hits == 2
+    assert r2.cache_hits == 4
     amorphous_chk = [c for c in r2.checks if c.name == "amorphous_fuzz"][0]
     assert amorphous_chk.cached is False
 

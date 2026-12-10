@@ -25,13 +25,21 @@ from hidingface._io import decode_chunked_body
 from hidingface.attestation import (
     AttestationError,
     ReceiptLedger,
+    RevocationList,
     TrustedIssuerRegistry,
     decode_token_header,
     encode_token_header,
     verify_attestation_token,
 )
-from hidingface.crypto import KeyPair
+from hidingface.crypto import (
+    KeyPair,
+    post_quantum_native_available,
+    supported_hash_algorithms,
+    supported_signature_algorithms,
+)
 from hidingface.payments import (
+    DEFAULT_USDC_CONTRACTS,
+    SUPPORTED_ASSETS,
     CryptoPaymentProof,
     InferenceInvoice,
     PaymentError,
@@ -45,6 +53,7 @@ from hidingface.payments import (
 )
 from hidingface.policy import PolicyRulepack, evaluate_manifest
 from hidingface.security import validate_peer_url
+from hidingface.sentinel import AntiSpySentinel
 from hidingface.store import ModelStore
 from hidingface.swarm import (
     MAX_HTTP_BODY_BYTES,
@@ -54,6 +63,8 @@ from hidingface.swarm import (
     _open_connection_with_optional_socks5,
 )
 from hidingface.types import (
+    PROTOCOL_VERSION,
+    SUPPORTED_SCHEMA_MAJOR,
     ComplianceAttestationToken,
     ModelManifest,
     TransferAction,
@@ -234,7 +245,7 @@ async def _http_request(
         req_headers = {
             "Host": parsed.netloc,
             "Connection": "close",
-            "User-Agent": "HidingFace-Inference/0.2",
+            "User-Agent": "HidingFace/1",
         }
         if body:
             req_headers["Content-Type"] = "application/json"
@@ -293,6 +304,8 @@ class InferenceNode:
         trusted_issuers: TrustedIssuerRegistry | None = None,
         ledger: ReceiptLedger | None = None,
         spent_store: SpentPaymentStore | None = None,
+        revocations: RevocationList | None = None,
+        sentinel: AntiSpySentinel | None = None,
         provider_key: KeyPair | None = None,
         host: str = "127.0.0.1",
         port: int = 0,
@@ -305,6 +318,12 @@ class InferenceNode:
         self.trusted_issuers = trusted_issuers or TrustedIssuerRegistry()
         self.ledger = ledger or ReceiptLedger(store.state_dir / "receipts.jsonl")
         self.spent_store = spent_store or SpentPaymentStore(store.state_dir / "spent_payments.jsonl")
+        self.revocations = (
+            revocations
+            if revocations is not None
+            else RevocationList.load(store.state_dir / "revocations.json")
+        )
+        self.sentinel = sentinel or AntiSpySentinel()
         self.provider_key = provider_key or KeyPair.generate()
         self.host = host
         self.port = port
@@ -403,6 +422,22 @@ class InferenceNode:
                 if length > 0:
                     body = await asyncio.wait_for(reader.readexactly(length), timeout=15.0)
 
+            peername = writer.get_extra_info("peername")
+            client_source = str(peername[0]) if isinstance(peername, tuple) and peername else "unknown"
+            verdict = self.sentinel.inspect_request(
+                client_source=client_source,
+                path=path,
+                pow_solution=headers.get("x-hidingface-pow-solution", "").strip(),
+            )
+            if not verdict.allowed:
+                payload: dict[str, Any] = {"error": verdict.error_code, "detail": verdict.reason}
+                if verdict.pow_challenge:
+                    payload["pow_challenge"] = verdict.pow_challenge
+                    payload["pow_difficulty_bits"] = verdict.pow_difficulty_bits
+                reason_phrase = "Too Many Requests" if verdict.status_code == 429 else "Forbidden"
+                await self._send_json(writer, verdict.status_code, reason_phrase, payload)
+                return
+
             if method == "GET" and path == "/v1/inference/health":
                 await self._send_json(
                     writer,
@@ -413,6 +448,27 @@ class InferenceNode:
                         "policy_id": self.policy.policy_id,
                         "provider_public_key": self.provider_key.public_key_b64,
                         "pricing": self.pricing.to_dict() if self.pricing else {"free": True},
+                    },
+                )
+                return
+
+            if method == "GET" and path == "/v1/inference/capabilities":
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "protocol_versions": [PROTOCOL_VERSION],
+                        "schema_major": SUPPORTED_SCHEMA_MAJOR,
+                        "hash_algorithms": list(supported_hash_algorithms()),
+                        "signature_algorithms": list(supported_signature_algorithms()),
+                        "post_quantum_native": post_quantum_native_available(),
+                        "payment_methods": ["onchain_tx", "signed_voucher"],
+                        "supported_assets": sorted(SUPPORTED_ASSETS),
+                        "supported_chains": sorted(DEFAULT_USDC_CONTRACTS.keys()),
+                        "policy_id": self.policy.policy_id,
+                        "zero_pii_logging": True,
+                        "revocation_enforced": True,
                     },
                 )
                 return
@@ -499,9 +555,11 @@ class InferenceNode:
                             required_action=TransferAction.DOWNLOAD,
                             minimum_assurance=decision.minimum_assurance,
                             max_ttl_seconds=self.policy.max_attestation_ttl_seconds,
+                            revocations=self.revocations,
                         )
                     except AttestationError as exc:
                         self.stats["compliance_denials"] += 1
+                        self.sentinel.record_auth_failure(client_source)
                         await self._send_json(writer, 403, "Forbidden", {"error": "ATTESTATION_INVALID", "detail": str(exc)})
                         return
 
@@ -543,6 +601,7 @@ class InferenceNode:
                         self.stats["payments_verified"] += 1
                     except PaymentError as exc:
                         self.stats["payment_rejections"] += 1
+                        self.sentinel.record_auth_failure(client_source)
                         await self._send_json(
                             writer,
                             402,
@@ -587,9 +646,9 @@ class InferenceNode:
             await self._send_json(writer, 404, "Not Found", {"error": "ROUTE_NOT_FOUND"})
         except asyncio.TimeoutError:
             pass
-        except Exception as exc:
+        except Exception:
             try:
-                await self._send_json(writer, 500, "Internal Error", {"error": f"INTERNAL_ERROR: {exc}"})
+                await self._send_json(writer, 500, "Internal Error", {"error": "INTERNAL_ERROR"})
             except Exception:
                 pass
         finally:
@@ -606,6 +665,14 @@ class InferenceClient:
     def __init__(self, proxy_url: str | None = None, timeout: float = 60.0) -> None:
         self.proxy_url = proxy_url
         self.timeout = timeout
+
+    async def capabilities(self, provider_url: str) -> dict[str, Any]:
+        status, _, body = await _http_request(
+            provider_url, "GET", "/v1/inference/capabilities", proxy_url=self.proxy_url, timeout=self.timeout
+        )
+        if status != 200:
+            raise SwarmError(f"Provider {provider_url} returned HTTP {status} for /v1/inference/capabilities.")
+        return json.loads(body.decode("utf-8"))
 
     async def list_models(self, provider_url: str) -> dict[str, Any]:
         status, _, body = await _http_request(

@@ -14,6 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from hidingface.attestation import ReceiptLedger, TrustedIssuerRegistry
+from hidingface.crypto import (
+    post_quantum_native_available,
+    supported_hash_algorithms,
+    supported_signature_algorithms,
+)
 from hidingface.payments import DEFAULT_USDC_CONTRACTS, PricingSchedule
 from hidingface.policy import (
     DEFAULT_POLICY_NAME,
@@ -543,12 +548,12 @@ def _render_html() -> str:
       <p>Hiding Face publishes open-source Python code only. Operators control their own hardware, policy files, inference backends, and EVM settlement keys.</p>
       <div class="arch-grid">
         <div class="arch-item">
-          <h3>Merkle verification</h3>
-          <p>Every chunk is verified against a domain-separated SHA-256 Merkle root and scanned to block pickle code-execution payloads before assembly.</p>
+          <h3>Merkle &amp; post-quantum crypto</h3>
+          <p>Every chunk is verified against a domain-separated Merkle root (SHA-256 through SHA3-512) with native NIST FIPS 204 ML-DSA-65 and hybrid Ed25519+ML-DSA-65 signatures.</p>
         </div>
         <div class="arch-item">
           <h3>Blinded attestations</h3>
-          <p>Regulated models require an off-band Ed25519 attestation token with a fresh salted commitment. Peers never see names, emails, or government IDs.</p>
+          <p>Regulated models require an off-band attestation token with a fresh salted commitment and fail-closed revocation checks. Peers never see names, emails, or government IDs.</p>
         </div>
         <div class="arch-item">
           <h3>Peer crypto settlement</h3>
@@ -772,6 +777,11 @@ class LocalConsoleServer:
             "active_policy_name": self.policy_name,
             "active_policy": self.policy.to_dict(),
             "available_policies": list_bundled_policies(),
+            "capabilities": {
+                "hash_algorithms": list(supported_hash_algorithms()),
+                "signature_algorithms": list(supported_signature_algorithms()),
+                "post_quantum_native": post_quantum_native_available(),
+            },
             "models": models_out,
             "trusted_issuers": [k.to_dict() for k in registry.list_keys()],
             "receipt_chain": {"valid": valid_chain, "message": chain_msg},

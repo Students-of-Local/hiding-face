@@ -11,6 +11,26 @@ from enum import StrEnum
 from typing import Any
 
 PROTOCOL_VERSION = "1"
+SUPPORTED_SCHEMA_MAJOR = 1
+
+
+class UnsupportedSchemaError(ValueError):
+    """Raised fail-closed when a manifest or envelope uses an incompatible schema major version."""
+
+
+def validate_schema_version(schema_version: str) -> str:
+    cleaned = str(schema_version).strip()
+    parts = cleaned.split(".")
+    if not parts or not parts[0].isdigit():
+        raise UnsupportedSchemaError(f"Malformed schema_version '{schema_version}'.")
+    major = int(parts[0])
+    if major != SUPPORTED_SCHEMA_MAJOR:
+        raise UnsupportedSchemaError(
+            f"Unsupported schema_version '{schema_version}': supported major version is {SUPPORTED_SCHEMA_MAJOR}."
+        )
+    if len(parts) > 2 or (len(parts) == 2 and not parts[1].isdigit()):
+        raise UnsupportedSchemaError(f"Malformed schema_version '{schema_version}'.")
+    return cleaned
 
 
 class ErrorCode(StrEnum):
@@ -27,6 +47,12 @@ class ErrorCode(StrEnum):
     CHUNK_MISSING = "CHUNK_MISSING"
     INVALID_REQUEST = "INVALID_REQUEST"
     PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
+    UNSUPPORTED_ALGORITHM = "UNSUPPORTED_ALGORITHM"
+    UNSUPPORTED_SCHEMA = "UNSUPPORTED_SCHEMA"
+    REVOKED = "REVOKED"
+    SPY_BOT_BLOCKED = "SPY_BOT_BLOCKED"
+    POW_CHALLENGE_REQUIRED = "POW_CHALLENGE_REQUIRED"
+    LEECH_THROTTLED = "LEECH_THROTTLED"
     ROUTE_NOT_FOUND = "ROUTE_NOT_FOUND"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
@@ -159,6 +185,8 @@ class ModelManifest:
     created_at: int
     publisher_public_key: str = ""
     signature: str = ""
+    hash_alg: str = "sha256"
+    sig_alg: str = "ed25519"
 
     @property
     def total_bytes(self) -> int:
@@ -169,7 +197,7 @@ class ModelManifest:
         return sum(len(f.chunks) for f in self.files)
 
     def signable_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "metadata": self.metadata.to_dict(),
             "chunk_size": self.chunk_size,
@@ -178,6 +206,11 @@ class ModelManifest:
             "created_at": self.created_at,
             "publisher_public_key": self.publisher_public_key,
         }
+        if self.hash_alg != "sha256":
+            payload["hash_alg"] = self.hash_alg
+        if self.sig_alg != "ed25519":
+            payload["sig_alg"] = self.sig_alg
+        return payload
 
     def to_dict(self) -> dict[str, Any]:
         payload = self.signable_payload()
@@ -186,8 +219,9 @@ class ModelManifest:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ModelManifest:
+        schema_ver = validate_schema_version(str(data.get("schema_version", "1.0")))
         return cls(
-            schema_version=str(data.get("schema_version", "1.0")),
+            schema_version=schema_ver,
             metadata=ModelMetadata.from_dict(data["metadata"]),
             chunk_size=int(data["chunk_size"]),
             merkle_root=str(data["merkle_root"]).lower(),
@@ -195,6 +229,8 @@ class ModelManifest:
             created_at=int(data["created_at"]),
             publisher_public_key=str(data.get("publisher_public_key", "")),
             signature=str(data.get("signature", "")),
+            hash_alg=str(data.get("hash_alg", "sha256")).strip().lower(),
+            sig_alg=str(data.get("sig_alg", "ed25519")).strip().lower(),
         )
 
 
@@ -236,9 +272,10 @@ class ComplianceAttestationToken:
     issued_at: int
     expires_at: int
     signature: str = ""
+    sig_alg: str = "ed25519"
 
     def signable_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "token_id": self.token_id,
             "issuer_id": self.issuer_id,
             "key_id": self.key_id,
@@ -249,6 +286,9 @@ class ComplianceAttestationToken:
             "issued_at": self.issued_at,
             "expires_at": self.expires_at,
         }
+        if self.sig_alg != "ed25519":
+            payload["sig_alg"] = self.sig_alg
+        return payload
 
     def to_dict(self) -> dict[str, Any]:
         payload = self.signable_payload()
@@ -289,6 +329,7 @@ class ComplianceAttestationToken:
             issued_at=int(data["issued_at"]),
             expires_at=int(data["expires_at"]),
             signature=str(data.get("signature", "")),
+            sig_alg=str(data.get("sig_alg", "ed25519")).strip().lower(),
         )
 
 

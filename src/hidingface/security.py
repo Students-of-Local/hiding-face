@@ -7,6 +7,7 @@ payloads by default), peer URLs, model IDs, and zero-PII enforcement.
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import re
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -14,6 +15,19 @@ from urllib.parse import urlparse
 
 MODEL_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}(/[a-zA-Z0-9][a-zA-Z0-9._-]{0,63})?$")
 SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+DIGEST_HEX_RE = re.compile(r"^[a-f0-9]{64}([a-f0-9]{64})?$")
+
+# Cloud instance metadata SSRF targets that peers must never redirect clients to
+BLOCKED_METADATA_HOSTS = frozenset(
+    {
+        "169.254.169.254",
+        "169.254.170.2",
+        "fd00:ec2::254",
+        "metadata.google.internal",
+        "metadata.goog",
+        "100.100.100.200",
+    }
+)
 
 # Pickle protocol headers (protocols 2..5 start with 0x80 followed by protocol byte 0x02..0x05)
 PICKLE_MAGIC_PREFIXES = (b"\x80\x02", b"\x80\x03", b"\x80\x04", b"\x80\x05")
@@ -44,6 +58,16 @@ def validate_sha256(digest: str) -> str:
     cleaned = digest.strip().lower()
     if not SHA256_RE.match(cleaned):
         raise SecurityError("SHA-256 digest rejected: expected 64 lowercase hexadecimal characters.")
+    return cleaned
+
+
+def validate_digest_hex(digest: str) -> str:
+    """Validate a 256-bit (64-char) or 512-bit post-quantum (128-char) lowercase hex digest."""
+    cleaned = digest.strip().lower()
+    if not DIGEST_HEX_RE.match(cleaned):
+        raise SecurityError(
+            "Digest rejected: expected 64 (256-bit) or 128 (512-bit) lowercase hexadecimal characters."
+        )
     return cleaned
 
 
@@ -117,13 +141,44 @@ def inspect_weight_file_safety(
     return True, "ok"
 
 
+def _is_forbidden_metadata_host(host_lower: str) -> bool:
+    if host_lower in BLOCKED_METADATA_HOSTS or host_lower.startswith("169.254."):
+        return True
+    # Reject integer/hex/octal obfuscated IPv4 literals (e.g. 2852039166 or 0xa9fea9fe)
+    if re.fullmatch(r"(0x[0-9a-f]+|0[0-7]+|[0-9]+)", host_lower):
+        try:
+            num = int(host_lower, 0)
+            if 0 <= num <= 0xFFFFFFFF:
+                ip4 = ipaddress.IPv4Address(num)
+                if ip4.is_link_local or ip4.is_unspecified:
+                    return True
+        except ValueError:
+            pass
+        # Any bare numeric/hex IP literal is blocked as an SSRF obfuscation vector
+        return True
+    # Reject IPv4-mapped IPv6 or link-local IPv6 (e.g. ::ffff:169.254.169.254, fe80::...)
+    try:
+        ip_obj = ipaddress.ip_address(host_lower)
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+            if ip_obj.ipv4_mapped.is_link_local or ip_obj.ipv4_mapped.is_unspecified:
+                return True
+        if ip_obj.is_link_local or ip_obj.is_unspecified:
+            return True
+    except ValueError:
+        pass
+    return False
+
+
 def validate_peer_url(url: str) -> str:
-    """Validate peer base URL scheme and host (http/https only, no credentials in URL)."""
+    """Validate peer base URL scheme and host (http/https only, no credentials or metadata SSRF)."""
     parsed = urlparse(url.strip())
     if parsed.scheme not in ("http", "https"):
         raise SecurityError(f"Peer URL rejected: scheme '{parsed.scheme}' must be http or https.")
     if not parsed.hostname:
         raise SecurityError(f"Peer URL rejected: missing host in '{url}'.")
+    host_lower = parsed.hostname.lower().strip("[]")
+    if _is_forbidden_metadata_host(host_lower):
+        raise SecurityError(f"Peer URL rejected: link-local or obfuscated metadata host '{parsed.hostname}' is forbidden (SSRF guard).")
     if parsed.username or parsed.password:
         raise SecurityError("Peer URL rejected: embedded credentials are forbidden.")
     if parsed.query or parsed.fragment:

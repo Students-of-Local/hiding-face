@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hiding-face"
-version = "0.3.0"
+version = "0.4.0"
 description = "Extensible peer-to-peer AI model distribution and crypto-paid inference framework built for adaptive TRACE Act compliance with zero PII on peers."
 readme = "README.md"
 license = { text = "MIT" }
@@ -46,6 +46,7 @@ dev = [
 
 [project.scripts]
 hidingface = "hidingface.cli:main"
+hidf = "hidingface.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/Students-of-Local/hiding-face"

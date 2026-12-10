@@ -1,0 +1,44 @@
+{
+  "policy_id": "eu-ai-act-gpai-2025",
+  "version": "1.0.0",
+  "title": "EU AI Act General-Purpose AI (GPAI) Systemic-Risk Baseline",
+  "effective_date": "2025-08-02",
+  "source_reference": "Regulation (EU) 2024/1689 Article 51 (10^25 FLOPs cumulative training compute threshold)",
+  "fail_closed_on_missing_metadata": true,
+  "require_attestation_for_covered_upload": true,
+  "require_attestation_for_covered_download": true,
+  "block_unsafe_weight_formats": true,
+  "allowed_weight_extensions": [
+    ".gguf",
+    ".safetensors",
+    ".onnx",
+    ".json",
+    ".txt",
+    ".md",
+    ".model",
+    ".tiktoken",
+    ".vocab",
+    ".merges"
+  ],
+  "blocked_weight_extensions": [
+    ".pkl",
+    ".pickle",
+    ".pt",
+    ".pth",
+    ".ckpt",
+    ".bin",
+    ".joblib",
+    ".dill"
+  ],
+  "covered_origin_countries": [],
+  "covered_categories": [
+    "gpai_systemic_risk",
+    "frontier_dual_use"
+  ],
+  "frontier_thresholds": {
+    "min_parameters_billions": 100.0,
+    "min_training_flops_exponent": 25.0
+  },
+  "minimum_assurance_level": "kyc_l1",
+  "max_attestation_ttl_seconds": 86400
+}

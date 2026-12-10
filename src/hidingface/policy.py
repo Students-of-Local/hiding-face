@@ -12,6 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hidingface.crypto import (
+    DEFAULT_SIG_ALG,
+    KeyPair,
+    UnsupportedAlgorithmError,
+    sign_payload,
+    verify_payload,
+)
 from hidingface.types import (
     AssuranceLevel,
     ComplianceTier,
@@ -22,6 +29,10 @@ from hidingface.types import (
 )
 
 DEFAULT_POLICY_NAME = "trace-act-hr11301"
+
+
+class PolicySignatureError(ValueError):
+    """Raised when a signed policy rulepack fails cryptographic verification."""
 
 
 @dataclass(frozen=True)
@@ -133,6 +144,118 @@ def load_policy(policy_ref: str | Path = DEFAULT_POLICY_NAME) -> PolicyRulepack:
     raise FileNotFoundError(
         f"Policy rulepack '{policy_ref}' not found. Bundled policies: {available}."
     )
+
+
+def compose_policies(policies: list[PolicyRulepack] | tuple[PolicyRulepack, ...]) -> PolicyRulepack:
+    """Compose multiple jurisdiction rulepacks using strictest-wins lattice semantics.
+
+    Produces a single deterministic PolicyRulepack enforcing the union of all
+    covered countries, covered categories, and blocked formats, the intersection
+    of allowed extensions, the lowest frontier compute/parameter thresholds, the
+    highest required assurance level, and the shortest attestation TTL.
+    """
+    items = list(policies)
+    if not items:
+        raise ValueError("compose_policies requires at least one PolicyRulepack.")
+    if len(items) == 1:
+        return items[0]
+
+    unique_ids = sorted({p.policy_id for p in items})
+    if len(unique_ids) == 1:
+        composed_id = unique_ids[0]
+    else:
+        composed_id = "composed:" + "+".join(unique_ids)
+
+    blocked_ext = frozenset().union(*(p.blocked_weight_extensions for p in items))
+    non_empty_allowed = [p.allowed_weight_extensions for p in items if p.allowed_weight_extensions]
+    if non_empty_allowed:
+        allowed_ext = frozenset.intersection(*non_empty_allowed) - blocked_ext
+    else:
+        allowed_ext = frozenset()
+
+    strictest_assurance = max(items, key=lambda p: p.minimum_assurance_level.rank).minimum_assurance_level
+    effective_dates = sorted({p.effective_date for p in items if p.effective_date})
+    refs = sorted({p.source_reference for p in items if p.source_reference})
+
+    return PolicyRulepack(
+        policy_id=composed_id,
+        version="1.0.0",
+        title=" + ".join(sorted({p.title for p in items})),
+        effective_date=effective_dates[-1] if effective_dates else "",
+        source_reference="; ".join(refs),
+        fail_closed_on_missing_metadata=any(p.fail_closed_on_missing_metadata for p in items),
+        require_attestation_for_covered_upload=any(p.require_attestation_for_covered_upload for p in items),
+        require_attestation_for_covered_download=any(p.require_attestation_for_covered_download for p in items),
+        refuse_all_covered_models=any(p.refuse_all_covered_models for p in items),
+        block_unsafe_weight_formats=any(p.block_unsafe_weight_formats for p in items),
+        allowed_weight_extensions=allowed_ext,
+        blocked_weight_extensions=blocked_ext,
+        covered_origin_countries=frozenset().union(*(p.covered_origin_countries for p in items)),
+        covered_categories=frozenset().union(*(p.covered_categories for p in items)),
+        min_parameters_billions=min(p.min_parameters_billions for p in items),
+        min_training_flops_exponent=min(p.min_training_flops_exponent for p in items),
+        minimum_assurance_level=strictest_assurance,
+        max_attestation_ttl_seconds=min(p.max_attestation_ttl_seconds for p in items),
+    )
+
+
+def load_policies(policy_refs: list[str | Path] | tuple[str | Path, ...]) -> PolicyRulepack:
+    """Load one or more policy rulepacks and compose them strictest-wins."""
+    if not policy_refs:
+        return load_policy(DEFAULT_POLICY_NAME)
+    loaded = [load_policy(ref) for ref in policy_refs]
+    return compose_policies(loaded)
+
+
+def sign_policy_dict(
+    policy_data: dict[str, Any],
+    signing_key: KeyPair,
+    sig_alg: str = DEFAULT_SIG_ALG,
+) -> dict[str, Any]:
+    """Attach a cryptographic signature block to a policy rulepack dict."""
+    body = {k: v for k, v in policy_data.items() if k != "policy_signature"}
+    sig = sign_payload(body, signing_key.private_key_b64, sig_alg=sig_alg)
+    signed = dict(body)
+    signed["policy_signature"] = {
+        "public_key": signing_key.public_key_b64,
+        "sig_alg": sig_alg.strip().lower(),
+        "signature": sig,
+    }
+    return signed
+
+
+def verify_policy_signature(
+    policy_data: dict[str, Any],
+    trusted_public_keys: set[str] | None = None,
+) -> None:
+    """Fail-closed verification of a cryptographically signed policy rulepack."""
+    sig_block = policy_data.get("policy_signature")
+    if not isinstance(sig_block, dict):
+        raise PolicySignatureError("Policy rulepack is missing a 'policy_signature' block.")
+    pub_key = str(sig_block.get("public_key", "")).strip()
+    sig_alg = str(sig_block.get("sig_alg", DEFAULT_SIG_ALG)).strip().lower()
+    signature = str(sig_block.get("signature", "")).strip()
+    if not pub_key or not signature:
+        raise PolicySignatureError("Policy signature block requires non-empty 'public_key' and 'signature'.")
+    if trusted_public_keys is not None and pub_key not in trusted_public_keys:
+        raise PolicySignatureError("Policy signer public key is not in the trusted policy signers set.")
+    body = {k: v for k, v in policy_data.items() if k != "policy_signature"}
+    try:
+        ok = verify_payload(body, signature, pub_key, sig_alg=sig_alg)
+    except UnsupportedAlgorithmError as exc:
+        raise PolicySignatureError(str(exc)) from exc
+    if not ok:
+        raise PolicySignatureError("Policy rulepack cryptographic signature verification failed.")
+
+
+def load_signed_policy(
+    path: str | Path,
+    trusted_public_keys: set[str] | None = None,
+) -> PolicyRulepack:
+    """Verify and load a cryptographically signed policy rulepack JSON file."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    verify_policy_signature(data, trusted_public_keys=trusted_public_keys)
+    return PolicyRulepack.from_dict(data)
 
 
 def evaluate_metadata(

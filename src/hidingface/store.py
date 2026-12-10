@@ -13,19 +13,26 @@ import time
 from pathlib import Path
 
 from hidingface._io import atomic_write_bytes, atomic_write_text
+from hidingface.attestation import RevocationList
 from hidingface.crypto import (
+    DEFAULT_HASH_ALG,
+    DEFAULT_SIG_ALG,
     KeyPair,
+    UnsupportedAlgorithmError,
     compute_merkle_root,
+    new_hasher,
     sha256_hex,
     sign_payload,
     verify_payload,
 )
 from hidingface.policy import PolicyRulepack
+from hidingface.scanner import scan_artifact_deep
 from hidingface.security import (
     SecurityError,
     inspect_weight_file_safety,
     safe_resolve_under,
     sanitize_relative_path,
+    validate_digest_hex,
     validate_model_id,
     validate_sha256,
 )
@@ -88,7 +95,7 @@ class ModelStore:
         return data
 
     def manifest_path(self, merkle_root: str) -> Path:
-        root_hex = validate_sha256(merkle_root)
+        root_hex = validate_digest_hex(merkle_root)
         return self.manifests_dir / f"{root_hex}.hfm.json"
 
     def save_manifest(self, manifest: ModelManifest) -> Path:
@@ -100,9 +107,9 @@ class ModelStore:
         return dest
 
     def get_manifest(self, ref: str) -> ModelManifest:
-        """Load manifest by exact Merkle root or by model_id."""
+        """Load manifest by exact Merkle root (256-bit or 512-bit) or by model_id."""
         cleaned = ref.strip()
-        if len(cleaned) == 64:
+        if len(cleaned) in (64, 128):
             try:
                 p = self.manifest_path(cleaned)
                 if p.is_file():
@@ -130,9 +137,12 @@ class ModelStore:
         chunk_size: int = DEFAULT_CHUNK_SIZE,
         signing_key: KeyPair | None = None,
         allow_unsafe_formats: bool = False,
+        hash_alg: str = DEFAULT_HASH_ALG,
     ) -> ModelManifest:
         """Chunk, verify, content-address, and build a Merkle manifest for a file or directory."""
         validate_model_id(metadata.model_id)
+        normalized_hash_alg = hash_alg.strip().lower()
+        new_hasher(normalized_hash_alg)
         if chunk_size < 1024 or chunk_size > 64 * 1024 * 1024:
             raise ValueError("chunk_size must be between 1 KiB and 64 MiB.")
 
@@ -165,6 +175,11 @@ class ModelStore:
                 is_safe, reason = inspect_weight_file_safety(abs_file, allowed_ext, blocked_ext)
             else:
                 is_safe, reason = inspect_weight_file_safety(abs_file)
+            if is_safe:
+                deep_report = scan_artifact_deep(abs_file)
+                if not deep_report.safe:
+                    is_safe = False
+                    reason = "; ".join(deep_report.findings)
             if not is_safe and not allow_unsafe_formats:
                 raise SecurityError(f"Refusing to pack '{rel_path}': {reason}")
 
@@ -195,8 +210,9 @@ class ModelStore:
                 )
             )
 
-        merkle_root = compute_merkle_root(all_chunk_hashes)
+        merkle_root = compute_merkle_root(all_chunk_hashes, hash_alg=normalized_hash_alg)
         pub_key = signing_key.public_key_b64 if signing_key else ""
+        sig_alg = signing_key.sig_alg if signing_key else DEFAULT_SIG_ALG
         meta = ModelMetadata(
             model_id=metadata.model_id,
             version=metadata.version,
@@ -218,8 +234,14 @@ class ModelStore:
             created_at=int(time.time()),
             publisher_public_key=pub_key,
             signature="",
+            hash_alg=normalized_hash_alg,
+            sig_alg=sig_alg,
         )
-        sig = sign_payload(unsigned.signable_payload(), signing_key.private_key_b64) if signing_key else ""
+        sig = (
+            sign_payload(unsigned.signable_payload(), signing_key.private_key_b64, sig_alg=sig_alg)
+            if signing_key
+            else ""
+        )
         manifest = ModelManifest(
             schema_version=unsigned.schema_version,
             metadata=unsigned.metadata,
@@ -229,12 +251,19 @@ class ModelStore:
             created_at=unsigned.created_at,
             publisher_public_key=unsigned.publisher_public_key,
             signature=sig,
+            hash_alg=unsigned.hash_alg,
+            sig_alg=unsigned.sig_alg,
         )
         self.save_manifest(manifest)
         return manifest
 
-    def verify_manifest(self, manifest: ModelManifest, check_chunks_present: bool = True) -> tuple[bool, list[str]]:
-        """Verify manifest paths, Ed25519 signature (if present), Merkle root, and local chunks."""
+    def verify_manifest(
+        self,
+        manifest: ModelManifest,
+        check_chunks_present: bool = True,
+        revocations: RevocationList | None = None,
+    ) -> tuple[bool, list[str]]:
+        """Verify manifest paths, publisher revocation, signature, Merkle root, and local chunks."""
         errors: list[str] = []
 
         try:
@@ -242,9 +271,22 @@ class ModelStore:
         except SecurityError as exc:
             errors.append(str(exc))
 
+        if revocations is not None and manifest.publisher_public_key:
+            if revocations.is_publisher_revoked(manifest.publisher_public_key):
+                errors.append("Manifest publisher public key has been revoked.")
+
         if manifest.publisher_public_key or manifest.signature:
-            if not verify_payload(manifest.signable_payload(), manifest.signature, manifest.publisher_public_key):
-                errors.append("Manifest Ed25519 publisher signature verification failed.")
+            try:
+                sig_ok = verify_payload(
+                    manifest.signable_payload(),
+                    manifest.signature,
+                    manifest.publisher_public_key,
+                    sig_alg=manifest.sig_alg,
+                )
+                if not sig_ok:
+                    errors.append(f"Manifest '{manifest.sig_alg}' publisher signature verification failed.")
+            except UnsupportedAlgorithmError as exc:
+                errors.append(str(exc))
 
         all_chunk_hashes: list[str] = []
         for entry in manifest.files:
@@ -265,11 +307,14 @@ class ModelStore:
                     except (FileNotFoundError, SecurityError) as exc:
                         errors.append(str(exc))
 
-        computed_root = compute_merkle_root(all_chunk_hashes)
-        if computed_root != manifest.merkle_root:
-            errors.append(
-                f"Merkle root mismatch: manifest claims {manifest.merkle_root[:12]}..., computed {computed_root[:12]}...."
-            )
+        try:
+            computed_root = compute_merkle_root(all_chunk_hashes, hash_alg=manifest.hash_alg)
+            if computed_root != manifest.merkle_root:
+                errors.append(
+                    f"Merkle root mismatch: manifest claims {manifest.merkle_root[:12]}..., computed {computed_root[:12]}...."
+                )
+        except UnsupportedAlgorithmError as exc:
+            errors.append(str(exc))
 
         return (len(errors) == 0), errors
 

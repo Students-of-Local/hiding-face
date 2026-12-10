@@ -23,6 +23,7 @@ from typing import Protocol
 from hidingface._io import append_jsonl_durable, atomic_write_text, file_lock
 from hidingface.crypto import (
     KeyPair,
+    UnsupportedAlgorithmError,
     canonical_json_bytes,
     create_blinded_commitment,
     sha256_hex,
@@ -120,6 +121,82 @@ class TrustedIssuerRegistry:
         return cls([TrustedIssuerKey.from_dict(x) for x in data.get("trusted_issuers", [])])
 
 
+class RevocationList:
+    """Durable fail-closed revocation list for tokens, IAP keys, and model publishers."""
+
+    def __init__(
+        self,
+        revoked_tokens: set[str] | None = None,
+        revoked_issuers: set[tuple[str, str]] | None = None,
+        revoked_publishers: set[str] | None = None,
+    ) -> None:
+        self.revoked_tokens: set[str] = set(revoked_tokens or set())
+        self.revoked_issuers: set[tuple[str, str]] = set(revoked_issuers or set())
+        self.revoked_publishers: set[str] = set(revoked_publishers or set())
+
+    def revoke_token(self, token_id: str) -> None:
+        cleaned = token_id.strip()
+        if cleaned:
+            self.revoked_tokens.add(cleaned)
+
+    def revoke_issuer_key(self, issuer_id: str, key_id: str = "*") -> None:
+        self.revoked_issuers.add((issuer_id.strip(), key_id.strip() or "*"))
+
+    def revoke_publisher(self, public_key_or_fingerprint: str) -> None:
+        cleaned = public_key_or_fingerprint.strip()
+        if cleaned:
+            self.revoked_publishers.add(cleaned)
+
+    def is_token_revoked(self, token_id: str) -> bool:
+        return token_id.strip() in self.revoked_tokens
+
+    def is_issuer_revoked(self, issuer_id: str, key_id: str) -> bool:
+        iid = issuer_id.strip()
+        kid = key_id.strip()
+        return (iid, kid) in self.revoked_issuers or (iid, "*") in self.revoked_issuers
+
+    def is_publisher_revoked(self, public_key_b64: str) -> bool:
+        cleaned = public_key_b64.strip()
+        if not cleaned:
+            return False
+        if cleaned in self.revoked_publishers:
+            return True
+        try:
+            fp = sha256_hex(base64.b64decode(cleaned))[:16]
+            return fp in self.revoked_publishers
+        except Exception:
+            return False
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "revoked_tokens": sorted(self.revoked_tokens),
+            "revoked_issuers": [
+                {"issuer_id": iid, "key_id": kid}
+                for iid, kid in sorted(self.revoked_issuers)
+            ],
+            "revoked_publishers": sorted(self.revoked_publishers),
+        }
+
+    def save(self, path: Path) -> None:
+        with file_lock(path):
+            atomic_write_text(path, json.dumps(self.to_dict(), indent=2) + "\n")
+
+    @classmethod
+    def load(cls, path: Path) -> RevocationList:
+        if not path.is_file():
+            return cls()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        issuers = {
+            (str(item["issuer_id"]), str(item.get("key_id", "*")))
+            for item in data.get("revoked_issuers", [])
+        }
+        return cls(
+            revoked_tokens={str(t) for t in data.get("revoked_tokens", [])},
+            revoked_issuers=issuers,
+            revoked_publishers={str(p) for p in data.get("revoked_publishers", [])},
+        )
+
+
 class LocalEd25519IAP:
     """Reference Ed25519 Identity Attestation Provider for local testing and org deployments."""
 
@@ -145,11 +222,12 @@ class LocalEd25519IAP:
         jurisdiction_cleared: bool = True,
         ttl_seconds: int = 3600,
         now: int | None = None,
+        commitment_hash_alg: str = "sha256",
     ) -> ComplianceAttestationToken:
         if ttl_seconds <= 0:
             raise ValueError("Attestation TTL must be positive.")
         issued_at = int(time.time()) if now is None else int(now)
-        commitment, _salt = create_blinded_commitment(subject_secret)
+        commitment, _salt = create_blinded_commitment(subject_secret, hash_alg=commitment_hash_alg)
         unsigned = ComplianceAttestationToken(
             token_id=f"cat_{secrets.token_hex(16)}",
             issuer_id=self.issuer_id,
@@ -161,8 +239,9 @@ class LocalEd25519IAP:
             issued_at=issued_at,
             expires_at=issued_at + ttl_seconds,
             signature="",
+            sig_alg=self.keypair.sig_alg,
         )
-        sig = sign_payload(unsigned.signable_payload(), self.keypair.private_key_b64)
+        sig = sign_payload(unsigned.signable_payload(), self.keypair.private_key_b64, sig_alg=self.keypair.sig_alg)
         return ComplianceAttestationToken(
             token_id=unsigned.token_id,
             issuer_id=unsigned.issuer_id,
@@ -174,6 +253,7 @@ class LocalEd25519IAP:
             issued_at=unsigned.issued_at,
             expires_at=unsigned.expires_at,
             signature=sig,
+            sig_alg=unsigned.sig_alg,
         )
 
 
@@ -185,8 +265,8 @@ def encode_token_header(token: ComplianceAttestationToken) -> str:
 def decode_token_header(header_value: str) -> ComplianceAttestationToken:
     try:
         raw = base64.urlsafe_b64decode(header_value.encode("ascii"))
-        if len(raw) > 8192:
-            raise AttestationError("Attestation header exceeds 8 KiB limit.")
+        if len(raw) > 16384:
+            raise AttestationError("Attestation header exceeds 16 KiB limit.")
         data = json.loads(raw.decode("utf-8"))
         return ComplianceAttestationToken.from_dict(data)
     except AttestationError:
@@ -202,9 +282,18 @@ def verify_attestation_token(
     minimum_assurance: AssuranceLevel,
     max_ttl_seconds: int = 86400,
     now: int | None = None,
+    revocations: RevocationList | None = None,
 ) -> None:
     """Fail-closed verification of a zero-PII ComplianceAttestationToken."""
     current = int(time.time()) if now is None else int(now)
+
+    if revocations is not None:
+        if revocations.is_token_revoked(token.token_id):
+            raise AttestationError(f"Attestation token '{token.token_id}' has been revoked.")
+        if revocations.is_issuer_revoked(token.issuer_id, token.key_id):
+            raise AttestationError(
+                f"Attestation issuer '{token.issuer_id}' (key '{token.key_id}') has been revoked."
+            )
 
     pub_key = registry.get_public_key(token.issuer_id, token.key_id)
     if not pub_key:
@@ -212,8 +301,12 @@ def verify_attestation_token(
             f"Attestation issuer '{token.issuer_id}' (key '{token.key_id}') is not in the trusted issuer registry."
         )
 
-    if not verify_payload(token.signable_payload(), token.signature, pub_key):
-        raise AttestationError("Attestation Ed25519 signature verification failed.")
+    try:
+        sig_ok = verify_payload(token.signable_payload(), token.signature, pub_key, sig_alg=token.sig_alg)
+    except UnsupportedAlgorithmError as exc:
+        raise AttestationError(str(exc)) from exc
+    if not sig_ok:
+        raise AttestationError(f"Attestation '{token.sig_alg}' signature verification failed.")
 
     if not token.jurisdiction_cleared:
         raise AttestationError("Attestation token indicates jurisdiction clearance was not granted.")
@@ -239,8 +332,8 @@ def verify_attestation_token(
             f"Attestation token lifetime ({token.expires_at - token.issued_at}s) exceeds policy maximum ({max_ttl_seconds}s)."
         )
 
-    if len(token.subject_commitment) != 64:
-        raise AttestationError("Attestation subject_commitment must be a 64-char hex digest.")
+    if len(token.subject_commitment) not in (64, 128):
+        raise AttestationError("Attestation subject_commitment must be a 64-char or 128-char hex digest.")
     try:
         int(token.subject_commitment, 16)
     except ValueError as exc:

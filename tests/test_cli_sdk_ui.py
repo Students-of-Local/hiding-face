@@ -17,7 +17,7 @@ from hidingface.ui import LocalConsoleServer
 def test_cli_publish_inspect_verify_path_and_attest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data_dir = tmp_path / "hf_home"
     weight = tmp_path / "demo.gguf"
-    weight.write_bytes(b"GGUF\x03\x00\x00\x00" + b"A" * 4096)
+    weight.write_bytes(b"GGUF\x03\x00\x00\x00" + b"\x00" * 16 + b"A" * 4096)
 
     rc = cli_main(
         [
@@ -78,8 +78,10 @@ def test_cli_publish_inspect_verify_path_and_attest(tmp_path: Path, capsys: pyte
 
 
 def test_sdk_publish_and_verify(tmp_path: Path) -> None:
+    import struct
     weight = tmp_path / "sdk.safetensors"
-    weight.write_bytes(b'{"__metadata__":{}}' + b"\x00" * 2048)
+    hdr = b'{"w":{"dtype":"F32","shape":[4],"data_offsets":[0,16]}}'
+    weight.write_bytes(struct.pack("<Q", len(hdr)) + hdr + b"\x00" * 16)
 
     manifest = hidingface.publish(
         source_path=weight,

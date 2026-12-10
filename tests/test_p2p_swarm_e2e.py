@@ -26,7 +26,8 @@ from hidingface.types import AssuranceLevel, ModelMetadata, TransferAction
 
 
 def _make_sample_gguf(path: Path, size_bytes: int = 12_000) -> bytes:
-    header = b"GGUF\x03\x00\x00\x00"
+    import struct
+    header = struct.pack("<4sIQQ", b"GGUF", 3, 1, 0)
     payload = header + bytes((i * 31) % 251 for i in range(size_bytes - len(header)))
     path.write_bytes(payload)
     return payload
@@ -54,11 +55,9 @@ def test_p2p_open_model_pex_and_corrupt_peer_quarantine(tmp_path: Path) -> None:
         # Ensure manifest is identical on both peers
         store_b.save_manifest(manifest)
 
-        # Corrupt chunk index 0 on Peer B (guaranteed first hit for seed_peers=[url_b])
-        poisoned_sha = manifest.files[0].chunks[0].sha256
-
+        # Peer B poisons any chunk it serves (deterministic regardless of shuffled chunk fetch order)
         node_a = SwarmNode(store=store_a, policy=policy, host="127.0.0.1", port=0)
-        node_b = SwarmNode(store=store_b, policy=policy, host="127.0.0.1", port=0, corrupt_chunk_sha=poisoned_sha)
+        node_b = SwarmNode(store=store_b, policy=policy, host="127.0.0.1", port=0, corrupt_chunk_sha="*")
 
         url_a = await node_a.start()
         url_b = await node_b.start()

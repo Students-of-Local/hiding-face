@@ -1,4 +1,4 @@
-"""Command-line interface for Hiding Face (`hidingface` / `hf-hide`)."""
+"""Command-line interface for Hiding Face (`hidf` / `hidingface`)."""
 
 from __future__ import annotations
 
@@ -9,14 +9,22 @@ import sys
 import threading
 from pathlib import Path
 
+from hidingface.amorphous import AmorphousSecurityGate
 from hidingface.attestation import (
     LocalEd25519IAP,
     ReceiptLedger,
+    RevocationList,
     TrustedIssuerKey,
     TrustedIssuerRegistry,
     verify_attestation_token,
 )
-from hidingface.crypto import KeyPair
+from hidingface.crypto import (
+    DEFAULT_HASH_ALG,
+    DEFAULT_SIG_ALG,
+    KeyPair,
+    supported_hash_algorithms,
+    supported_signature_algorithms,
+)
 from hidingface.inference import (
     EchoTestBackend,
     InferenceClient,
@@ -37,10 +45,19 @@ from hidingface.policy import (
     DEFAULT_POLICY_NAME,
     evaluate_manifest,
     list_bundled_policies,
+    load_policies,
     load_policy,
 )
+from hidingface.reputation import (
+    PseudonymLeaderboard,
+    SeederIdentity,
+    TrustNotary,
+    change_mask,
+)
+from hidingface.scanner import scan_artifact_deep
 from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore
 from hidingface.swarm import SwarmClient, SwarmNode
+from hidingface.training import TrainingProvenance, TrainingPublisher
 from hidingface.types import (
     AssuranceLevel,
     ComplianceAttestationToken,
@@ -50,24 +67,42 @@ from hidingface.types import (
 from hidingface.ui import LocalConsoleServer
 
 
-def _load_or_create_keypair(path: Path) -> KeyPair:
-    if path.is_file():
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return KeyPair(private_key_b64=data["private_key_b64"], public_key_b64=data["public_key_b64"])
-    kp = KeyPair.generate()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"private_key_b64": kp.private_key_b64, "public_key_b64": kp.public_key_b64}, indent=2) + "\n",
+def _load_or_create_keypair(path: Path, sig_alg: str = DEFAULT_SIG_ALG) -> KeyPair:
+    alg = sig_alg.strip().lower()
+    target = path if alg == DEFAULT_SIG_ALG else path.with_name(f"{path.stem}_{alg.replace('+', '_')}{path.suffix}")
+    if target.is_file():
+        data = json.loads(target.read_text(encoding="utf-8"))
+        return KeyPair(
+            private_key_b64=data["private_key_b64"],
+            public_key_b64=data["public_key_b64"],
+            sig_alg=str(data.get("sig_alg", alg)),
+        )
+    kp = KeyPair.generate(sig_alg=alg)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(
+            {
+                "private_key_b64": kp.private_key_b64,
+                "public_key_b64": kp.public_key_b64,
+                "sig_alg": kp.sig_alg,
+            },
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
-    path.chmod(0o600)
+    target.chmod(0o600)
     return kp
 
 
 def _cmd_publish(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    policy = load_policy(args.policy)
-    signing_key = _load_or_create_keypair(store.state_dir / "publisher_key.json") if args.sign else None
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
+    signing_key = (
+        _load_or_create_keypair(store.state_dir / "publisher_key.json", sig_alg=args.sig_alg)
+        if args.sign
+        else None
+    )
     meta = ModelMetadata(
         model_id=args.id,
         version=args.version,
@@ -84,11 +119,14 @@ def _cmd_publish(args: argparse.Namespace) -> int:
         policy=policy,
         chunk_size=args.chunk_size,
         signing_key=signing_key,
+        hash_alg=args.hash_alg,
     )
     decision = evaluate_manifest(manifest, policy, TransferAction.UPLOAD)
     out = {
         "model_id": manifest.metadata.model_id,
         "merkle_root": manifest.merkle_root,
+        "hash_alg": manifest.hash_alg,
+        "sig_alg": manifest.sig_alg,
         "total_bytes": manifest.total_bytes,
         "total_chunks": manifest.total_chunks,
         "signed": bool(manifest.signature),
@@ -100,7 +138,8 @@ def _cmd_publish(args: argparse.Namespace) -> int:
 
 def _cmd_pull(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    policy = load_policy(args.policy)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
+    revocations = RevocationList.load(store.state_dir / "revocations.json")
     token: ComplianceAttestationToken | None = None
     if args.attestation:
         token = ComplianceAttestationToken.from_dict(
@@ -111,6 +150,7 @@ def _cmd_pull(args: argparse.Namespace) -> int:
         policy=policy,
         proxy_url=args.proxy,
         concurrency=args.concurrency,
+        revocations=revocations,
     )
     report = asyncio.run(
         client.pull_model(
@@ -141,15 +181,18 @@ def _cmd_pull(args: argparse.Namespace) -> int:
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    revocations = RevocationList.load(store.state_dir / "revocations.json")
     manifest = store.get_manifest(args.ref)
-    ok, errors = store.verify_manifest(manifest, check_chunks_present=not args.manifest_only)
+    ok, errors = store.verify_manifest(
+        manifest, check_chunks_present=not args.manifest_only, revocations=revocations
+    )
     print(json.dumps({"model_id": manifest.metadata.model_id, "merkle_root": manifest.merkle_root, "valid": ok, "errors": errors}, indent=2))
     return 0 if ok else 1
 
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    policy = load_policy(args.policy)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
     manifest = store.get_manifest(args.ref)
     decision = evaluate_manifest(manifest, policy, TransferAction.DOWNLOAD)
     print(
@@ -182,6 +225,10 @@ def _cmd_policy(args: argparse.Namespace) -> int:
         pol = load_policy(args.name)
         print(json.dumps(pol.to_dict(), indent=2))
         return 0
+    if args.policy_cmd == "compose":
+        pol = load_policies(args.names)
+        print(json.dumps(pol.to_dict(), indent=2))
+        return 0
     return 1
 
 
@@ -191,7 +238,10 @@ def _cmd_attest(args: argparse.Namespace) -> int:
     registry = TrustedIssuerRegistry.load(reg_path)
 
     if args.attest_cmd == "mint-dev":
-        kp = _load_or_create_keypair(store.state_dir / f"iap_{args.issuer}_{args.key_id}.json")
+        kp = _load_or_create_keypair(
+            store.state_dir / f"iap_{args.issuer}_{args.key_id}.json",
+            sig_alg=args.sig_alg,
+        )
         iap = LocalEd25519IAP(issuer_id=args.issuer, key_id=args.key_id, keypair=kp)
         registry.add_key(iap.trusted_key)
         registry.save(reg_path)
@@ -201,6 +251,7 @@ def _cmd_attest(args: argparse.Namespace) -> int:
             assurance_level=AssuranceLevel(args.assurance),
             jurisdiction_cleared=not args.denied_jurisdiction,
             ttl_seconds=args.ttl,
+            commitment_hash_alg=args.commitment_hash_alg,
         )
         encoded = json.dumps(token.to_dict(), indent=2) + "\n"
         if args.out:
@@ -222,14 +273,29 @@ def _cmd_attest(args: argparse.Namespace) -> int:
         return 0
 
     if args.attest_cmd == "verify":
+        revocations = RevocationList.load(store.state_dir / "revocations.json")
         token = ComplianceAttestationToken.from_dict(json.loads(Path(args.token_file).read_text(encoding="utf-8")))
         verify_attestation_token(
             token=token,
             registry=registry,
             required_action=TransferAction(args.action),
             minimum_assurance=AssuranceLevel(args.min_assurance),
+            revocations=revocations,
         )
         print(json.dumps({"valid": True, "token_id": token.token_id, "issuer_id": token.issuer_id}, indent=2))
+        return 0
+
+    if args.attest_cmd == "revoke":
+        rev_path = store.state_dir / "revocations.json"
+        revocations = RevocationList.load(rev_path)
+        if args.token_id:
+            revocations.revoke_token(args.token_id)
+        if args.issuer:
+            revocations.revoke_issuer_key(args.issuer, args.key_id)
+        if args.publisher:
+            revocations.revoke_publisher(args.publisher)
+        revocations.save(rev_path)
+        print(json.dumps(revocations.to_dict(), indent=2))
         return 0
 
     return 1
@@ -254,14 +320,18 @@ def _cmd_receipts(args: argparse.Namespace) -> int:
 
 def _cmd_serve(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    policy = load_policy(args.policy)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
     registry = TrustedIssuerRegistry.load(store.state_dir / "trusted_issuers.json")
     ledger = ReceiptLedger(store.state_dir / "receipts.jsonl")
+    revocations = RevocationList.load(store.state_dir / "revocations.json")
     node = SwarmNode(
         store=store,
         policy=policy,
         trusted_issuers=registry,
         ledger=ledger,
+        revocations=revocations,
+        enforce_anti_leech=args.anti_leech,
+        free_bootstrap_chunks=args.free_bootstrap_chunks,
         known_peers=args.peer,
         host=args.host,
         port=args.port,
@@ -289,10 +359,13 @@ DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 
 def _cmd_provide(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    policy = load_policy(args.policy)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
     registry = TrustedIssuerRegistry.load(store.state_dir / "trusted_issuers.json")
     ledger = ReceiptLedger(store.state_dir / "receipts.jsonl")
-    provider_key = _load_or_create_keypair(store.state_dir / "provider_key.json")
+    revocations = RevocationList.load(store.state_dir / "revocations.json")
+    provider_key = _load_or_create_keypair(
+        store.state_dir / "provider_key.json", sig_alg=args.sig_alg
+    )
 
     backend = (
         EchoTestBackend()
@@ -332,6 +405,7 @@ def _cmd_provide(args: argparse.Namespace) -> int:
         payment_verifier=verifier,
         trusted_issuers=registry,
         ledger=ledger,
+        revocations=revocations,
         provider_key=provider_key,
         host=args.host,
         port=args.port,
@@ -400,6 +474,125 @@ def _cmd_infer(args: argparse.Namespace) -> int:
         return 2
 
 
+def _cmd_train_publish(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    policy = load_policies(args.policy or [DEFAULT_POLICY_NAME])
+    signing_key = (
+        _load_or_create_keypair(store.state_dir / "publisher_key.json", sig_alg=args.sig_alg)
+        if args.sign
+        else None
+    )
+    meta = ModelMetadata(
+        model_id=args.id,
+        version=args.version,
+        license=args.license,
+        origin_country=args.origin,
+        parameters_billions=args.params,
+        training_flops_exponent=args.flops,
+        categories=tuple(c.strip().lower() for c in args.category if c.strip()),
+        description=args.description,
+    )
+    mask_path = store.state_dir / "seeder_mask.json"
+    trainer_mask_id = SeederIdentity.load(mask_path).mask_id if mask_path.is_file() else ""
+    provenance = TrainingProvenance(
+        base_model_merkle_root=args.base_root,
+        training_steps=args.steps,
+        dataset_digest=args.dataset_digest,
+        framework=args.framework,
+        reproducible_seed=args.seed,
+        trainer_mask_id=trainer_mask_id,
+    )
+    publisher = TrainingPublisher(store=store, policy=policy)
+    result = publisher.publish_checkpoint(
+        checkpoint_path=Path(args.checkpoint),
+        metadata=meta,
+        provenance=provenance,
+        signing_key=signing_key,
+        chunk_size=args.chunk_size,
+        hash_alg=args.hash_alg,
+    )
+    print(json.dumps(result.to_dict(), indent=2))
+    return 0
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve()
+    files = [target] if target.is_file() else [p for p in sorted(target.rglob("*")) if not p.is_dir()]
+    reports = [scan_artifact_deep(f) for f in files]
+    all_safe = all(r.safe for r in reports)
+    print(json.dumps({"safe": all_safe, "files_scanned": len(reports), "reports": [r.to_dict() for r in reports]}, indent=2))
+    return 0 if all_safe else 1
+
+
+def _cmd_mask(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    mask_path = store.state_dir / "seeder_mask.json"
+    lb = PseudonymLeaderboard(store.state_dir / "leaderboard.json")
+
+    if args.mask_cmd == "init":
+        ident = SeederIdentity.create(pseudonym=args.pseudonym, sig_alg=args.sig_alg)
+        ident.save(mask_path)
+        lb.register_mask(ident)
+        print(json.dumps(ident.public_summary(), indent=2))
+        return 0
+
+    if args.mask_cmd == "show":
+        if not mask_path.is_file():
+            raise FileNotFoundError("No local seeder mask initialized yet. Run `hidf mask init --pseudonym <name>`.")
+        ident = SeederIdentity.load(mask_path)
+        entry = lb.get_entry(ident.mask_id)
+        out = ident.public_summary()
+        if entry is not None:
+            out["trust_score"] = entry.trust_score
+            out["verified_chunks_seeded"] = entry.verified_chunks_seeded
+        print(json.dumps(out, indent=2))
+        return 0
+
+    if args.mask_cmd == "change":
+        if not mask_path.is_file():
+            raise FileNotFoundError("No local seeder mask initialized yet. Run `hidf mask init --pseudonym <name>`.")
+        ident = SeederIdentity.load(mask_path)
+        notary_kp = _load_or_create_keypair(store.state_dir / "local_notary_key.json", sig_alg=args.sig_alg or ident.keypair.sig_alg)
+        notary = TrustNotary(notary_id="local-notary", keypair=notary_kp)
+        rotated, cert = change_mask(
+            identity=ident,
+            new_pseudonym=args.pseudonym,
+            notary=notary,
+            leaderboard=lb,
+            sig_alg=args.sig_alg,
+            delay_seconds=args.delay_seconds,
+        )
+        rotated.save(mask_path)
+        print(
+            json.dumps(
+                {
+                    "rotated": True,
+                    "history_wiped": True,
+                    "new_mask": rotated.public_summary(),
+                    "quantized_trust_carried": cert.quantized_trust_score,
+                    "spent_nullifier": cert.spent_nullifier,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    return 1
+
+
+def _cmd_leaderboard(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    lb = PseudonymLeaderboard(store.state_dir / "leaderboard.json")
+    print(json.dumps({"zero_pii": True, "entries": [e.to_dict() for e in lb.ranked(limit=args.limit)]}, indent=2))
+    return 0
+
+
+def _cmd_security_audit(args: argparse.Namespace) -> int:
+    gate = AmorphousSecurityGate(seed_hex=args.seed or None)
+    res = gate.run_all(iterations=args.iterations)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.passed else 1
+
+
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
         "project": "Hiding Face",
@@ -436,8 +629,8 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="hidingface",
-        description="Decentralized, TRACE-compliant AI model distribution with zero PII on peers.",
+        prog="hidf",
+        description="Hiding Face (`hidf` / `hidingface`): privacy-preserving, crypto-agile, post-quantum-ready P2P model distribution and inference framework.",
     )
     parser.add_argument("--data-dir", default=None, help="Override local cache/store directory.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -452,16 +645,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_pub.add_argument("--version", default="1.0.0", help="Model version string.")
     p_pub.add_argument("--category", action="append", default=[], help="Optional category tag (repeatable).")
     p_pub.add_argument("--description", default="", help="Short model description.")
-    p_pub.add_argument("--policy", default=DEFAULT_POLICY_NAME, help="Policy rulepack name or JSON path.")
+    p_pub.add_argument("--policy", action="append", default=None, help="Policy rulepack name or JSON path (repeatable to compose).")
     p_pub.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE, help="Chunk size in bytes.")
-    p_pub.add_argument("--sign", action="store_true", help="Sign manifest with local Ed25519 publisher key.")
+    p_pub.add_argument("--hash-alg", default=DEFAULT_HASH_ALG, choices=list(supported_hash_algorithms()), help="Merkle hash algorithm (for example sha256, sha3_512, blake2b).")
+    p_pub.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()), help="Publisher signature algorithm (for example ed25519, ml-dsa-65, ed25519+ml-dsa-65).")
+    p_pub.add_argument("--sign", action="store_true", help="Sign manifest with local publisher key.")
     p_pub.set_defaults(func=_cmd_publish)
 
     p_pull = sub.add_parser("pull", help="Pull and verify a model from P2P swarm peers.")
     p_pull.add_argument("ref", help="Model ID or 64-char SHA-256 Merkle root.")
     p_pull.add_argument("--peer", action="append", required=True, help="Seed peer URL (repeatable).")
     p_pull.add_argument("--attestation", default=None, help="Path to zero-PII ComplianceAttestationToken JSON.")
-    p_pull.add_argument("--policy", default=DEFAULT_POLICY_NAME, help="Local policy rulepack name or path.")
+    p_pull.add_argument("--policy", action="append", default=None, help="Local policy rulepack name or path (repeatable to compose).")
     p_pull.add_argument("--output", default=None, help="Optional directory to assemble model files into.")
     p_pull.add_argument("--proxy", default=None, help="Optional SOCKS5h proxy (for example socks5h://127.0.0.1:9050).")
     p_pull.add_argument("--concurrency", type=int, default=4, help="Parallel chunk workers.")
@@ -474,7 +669,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ins = sub.add_parser("inspect", help="Inspect manifest metadata and compliance classification.")
     p_ins.add_argument("ref", help="Model ID or Merkle root.")
-    p_ins.add_argument("--policy", default=DEFAULT_POLICY_NAME, help="Policy rulepack name or path.")
+    p_ins.add_argument("--policy", action="append", default=None, help="Policy rulepack name or path (repeatable to compose).")
     p_ins.set_defaults(func=_cmd_inspect)
 
     p_path = sub.add_parser("path", help="Print local assembled directory path for a model (for llama.cpp/Ollama).")
@@ -486,6 +681,8 @@ def build_parser() -> argparse.ArgumentParser:
     pol_sub.add_parser("list", help="List bundled policy rulepacks.")
     p_pol_show = pol_sub.add_parser("show", help="Print a policy rulepack as JSON.")
     p_pol_show.add_argument("name", nargs="?", default=DEFAULT_POLICY_NAME)
+    p_pol_comp = pol_sub.add_parser("compose", help="Compose multiple policy rulepacks using strictest-wins lattice rules.")
+    p_pol_comp.add_argument("names", nargs="+", help="Two or more policy names or JSON file paths.")
     p_pol.set_defaults(func=_cmd_policy)
 
     p_att = sub.add_parser("attest", help="Manage zero-PII Compliance Attestation Tokens and trusted IAP keys.")
@@ -497,6 +694,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_mint.add_argument("--scope", action="append", default=["download", "upload"])
     p_mint.add_argument("--assurance", default="kyc_l1", choices=["kyc_l1", "kyc_l2", "institutional"])
     p_mint.add_argument("--ttl", type=int, default=3600)
+    p_mint.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()), help="Token signature algorithm (ed25519, ml-dsa-65, ed25519+ml-dsa-65).")
+    p_mint.add_argument("--commitment-hash-alg", default=DEFAULT_HASH_ALG, choices=list(supported_hash_algorithms()), help="Blinded commitment hash algorithm (sha256, sha3_512, etc.).")
     p_mint.add_argument("--denied-jurisdiction", action="store_true")
     p_mint.add_argument("--out", default=None, help="Optional file path to save the token JSON.")
 
@@ -510,6 +709,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_aver.add_argument("token_file")
     p_aver.add_argument("--action", default="download", choices=["download", "upload"])
     p_aver.add_argument("--min-assurance", default="kyc_l1", choices=["kyc_l1", "kyc_l2", "institutional"])
+
+    p_arev = att_sub.add_parser("revoke", help="Revoke a token ID, IAP issuer key, or model publisher key locally.")
+    p_arev.add_argument("--token-id", default="", help="ComplianceAttestationToken token_id to revoke.")
+    p_arev.add_argument("--issuer", default="", help="IAP issuer_id to revoke.")
+    p_arev.add_argument("--key-id", default="*", help="IAP key_id to revoke (defaults to '*' for all keys of issuer).")
+    p_arev.add_argument("--publisher", default="", help="Publisher public key (base64) or 16-char fingerprint to revoke.")
     p_att.set_defaults(func=_cmd_attest)
 
     p_rcpt = sub.add_parser("receipts", help="Verify and list the zero-PII hash-chained compliance receipt ledger.")
@@ -519,14 +724,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv = sub.add_parser("serve", help="Run a decentralized P2P weight swarm peer node.")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=7744)
-    p_srv.add_argument("--policy", default=DEFAULT_POLICY_NAME)
+    p_srv.add_argument("--policy", action="append", default=None, help="Policy rulepack name or path (repeatable to compose).")
     p_srv.add_argument("--peer", action="append", default=[], help="Known peer URLs advertised over PEX.")
+    p_srv.add_argument("--anti-leech", action="store_true", help="Throttle chronic zero-upload leechers after free bootstrap chunks.")
+    p_srv.add_argument("--free-bootstrap-chunks", type=int, default=8, help="Free chunks served to new peers before requiring seeder credit.")
     p_srv.set_defaults(func=_cmd_serve)
 
     p_prov = sub.add_parser("provide", help="Provide P2P model inference to peers (free or paid with EVM crypto).")
     p_prov.add_argument("--host", default="127.0.0.1")
     p_prov.add_argument("--port", type=int, default=7755)
-    p_prov.add_argument("--policy", default=DEFAULT_POLICY_NAME)
+    p_prov.add_argument("--policy", action="append", default=None, help="Policy rulepack name or path (repeatable to compose).")
+    p_prov.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()), help="Invoice signature algorithm (ed25519, ml-dsa-65, ed25519+ml-dsa-65).")
     p_prov.add_argument("--backend", default="openai", choices=["openai", "echo"], help="Inference backend adapter.")
     p_prov.add_argument("--upstream-url", default="http://127.0.0.1:8080", help="OpenAI-compatible server (llama-server/Ollama/vLLM).")
     p_prov.add_argument("--upstream-api-key", default="", help="Optional API key for upstream server.")
@@ -569,6 +777,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--port", type=int, default=8768)
     p_ui.add_argument("--policy", default=DEFAULT_POLICY_NAME)
     p_ui.set_defaults(func=_cmd_ui)
+
+    p_tp = sub.add_parser("train-publish", help="Scan, bind training provenance, sign, and publish a freshly trained checkpoint.")
+    p_tp.add_argument("checkpoint", help="Path to safe checkpoint file (.safetensors/.gguf/.onnx) or directory.")
+    p_tp.add_argument("--id", required=True, help="Model ID (for example local/my-finetune-8b).")
+    p_tp.add_argument("--origin", required=True, help="ISO-2 origin country code.")
+    p_tp.add_argument("--params", type=float, required=True, help="Parameter count in billions.")
+    p_tp.add_argument("--flops", type=float, default=None, help="Optional training compute exponent (log10 FLOPs).")
+    p_tp.add_argument("--license", default="Apache-2.0")
+    p_tp.add_argument("--version", default="1.0.0")
+    p_tp.add_argument("--category", action="append", default=[])
+    p_tp.add_argument("--description", default="")
+    p_tp.add_argument("--base-root", default="", help="Merkle root of the base model (64 or 128 hex chars).")
+    p_tp.add_argument("--steps", type=int, default=0, help="Number of training steps.")
+    p_tp.add_argument("--dataset-digest", default="", help="SHA-256 or SHA3-512 digest of training dataset manifest.")
+    p_tp.add_argument("--framework", default="pytorch", help="Training framework name (pytorch, mlx, llama.cpp, etc.).")
+    p_tp.add_argument("--seed", type=int, default=None, help="Optional reproducible training seed.")
+    p_tp.add_argument("--policy", action="append", default=None)
+    p_tp.add_argument("--chunk-size", type=int, default=DEFAULT_CHUNK_SIZE)
+    p_tp.add_argument("--hash-alg", default=DEFAULT_HASH_ALG, choices=list(supported_hash_algorithms()))
+    p_tp.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    p_tp.add_argument("--sign", action="store_true")
+    p_tp.set_defaults(func=_cmd_train_publish)
+
+    p_scan = sub.add_parser("scan", help="Run deep malware, polyglot, SSTI, and container structure scan on artifacts.")
+    p_scan.add_argument("target", help="File or directory to scan.")
+    p_scan.set_defaults(func=_cmd_scan)
+
+    p_mask = sub.add_parser("mask", help="Manage untraceable pseudonymous seeder masks and rotate via change-mask.")
+    mask_sub = p_mask.add_subparsers(dest="mask_cmd", required=True)
+    p_minit = mask_sub.add_parser("init", help="Create a new pseudonymous seeder mask (0600 local key).")
+    p_minit.add_argument("--pseudonym", required=True)
+    p_minit.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    mask_sub.add_parser("show", help="Show active seeder pseudonym, mask ID, and trust score.")
+    p_mchg = mask_sub.add_parser("change", help="Rotate to a fresh untraceable pseudonym, wipe history, keep quantized trust score.")
+    p_mchg.add_argument("--pseudonym", required=True, help="Brand-new pseudonym.")
+    p_mchg.add_argument("--sig-alg", default=None, choices=list(supported_signature_algorithms()))
+    p_mchg.add_argument("--delay-seconds", type=int, default=0, help="Optional anti-timing-correlation activation delay.")
+    p_mask.set_defaults(func=_cmd_mask)
+
+    p_lb = sub.add_parser("leaderboard", help="Show the zero-PII pseudonymous seeder trust leaderboard.")
+    p_lb.add_argument("--limit", type=int, default=25)
+    p_lb.set_defaults(func=_cmd_leaderboard)
+
+    p_aud = sub.add_parser("security-audit", help="Run the amorphous polymorphic adversarial security fuzzing gate.")
+    p_aud.add_argument("--iterations", type=int, default=20, help="Number of randomized mutation cycles.")
+    p_aud.add_argument("--seed", default="", help="Optional hex seed for deterministic reproduction.")
+    p_aud.set_defaults(func=_cmd_security_audit)
 
     p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Hiding Face.")
     p_don.add_argument("--json", action="store_true", help="Output donation details as JSON.")

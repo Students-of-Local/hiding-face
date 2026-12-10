@@ -9,3 +9,4 @@ build/
 .brand-proof/
 .DS_Store
 *.tmp
+rust/target/

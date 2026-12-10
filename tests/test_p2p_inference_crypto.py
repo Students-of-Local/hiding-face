@@ -45,7 +45,7 @@ PROVIDER_ADDR = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 def _seed_model(tmp_path: Path, model_id: str, params_b: float) -> tuple[ModelStore, str]:
     store = ModelStore(tmp_path / f"store_{model_id.replace('/', '_')}")
     weight = tmp_path / f"{model_id.replace('/', '_')}.gguf"
-    weight.write_bytes(b"GGUF\x03\x00\x00\x00" + b"\x11" * 2048)
+    weight.write_bytes(b"GGUF\x03\x00\x00\x00" + b"\x00" * 16 + b"\x11" * 2048)
     policy = load_policy("trace-act-hr11301")
     manifest = store.pack_model(
         weight,

@@ -24,7 +24,14 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from hidingface._io import append_jsonl_durable, file_lock
-from hidingface.crypto import KeyPair, canonical_json_bytes, sign_payload, verify_payload
+from hidingface.crypto import (
+    DEFAULT_SIG_ALG,
+    KeyPair,
+    UnsupportedAlgorithmError,
+    canonical_json_bytes,
+    sign_payload,
+    verify_payload,
+)
 from hidingface.security import SecurityError, validate_peer_url
 
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
@@ -133,9 +140,10 @@ class InferenceInvoice:
     expires_at: int
     provider_public_key: str
     signature: str = ""
+    sig_alg: str = DEFAULT_SIG_ALG
 
     def signable_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "invoice_id": self.invoice_id,
             "model_id": self.model_id,
             "merkle_root": self.merkle_root,
@@ -149,6 +157,9 @@ class InferenceInvoice:
             "expires_at": self.expires_at,
             "provider_public_key": self.provider_public_key,
         }
+        if self.sig_alg != DEFAULT_SIG_ALG:
+            payload["sig_alg"] = self.sig_alg
+        return payload
 
     @property
     def eip681_uri(self) -> str:
@@ -184,6 +195,7 @@ class InferenceInvoice:
             expires_at=int(data["expires_at"]),
             provider_public_key=str(data["provider_public_key"]),
             signature=str(data.get("signature", "")),
+            sig_alg=str(data.get("sig_alg", DEFAULT_SIG_ALG)).strip().lower(),
         )
 
 
@@ -210,8 +222,9 @@ def issue_invoice(
         expires_at=ts + pricing.invoice_ttl_seconds,
         provider_public_key=provider_key.public_key_b64,
         signature="",
+        sig_alg=provider_key.sig_alg,
     )
-    sig = sign_payload(unsigned.signable_payload(), provider_key.private_key_b64)
+    sig = sign_payload(unsigned.signable_payload(), provider_key.private_key_b64, sig_alg=provider_key.sig_alg)
     return InferenceInvoice(
         invoice_id=unsigned.invoice_id,
         model_id=unsigned.model_id,
@@ -226,6 +239,7 @@ def issue_invoice(
         expires_at=unsigned.expires_at,
         provider_public_key=unsigned.provider_public_key,
         signature=sig,
+        sig_alg=unsigned.sig_alg,
     )
 
 
@@ -233,8 +247,12 @@ def verify_invoice_signature(invoice: InferenceInvoice, expected_provider_pub: s
     current = int(time.time()) if now is None else int(now)
     if invoice.provider_public_key != expected_provider_pub:
         raise PaymentError("Invoice was not issued by this provider node.")
-    if not verify_payload(invoice.signable_payload(), invoice.signature, expected_provider_pub):
-        raise PaymentError("Invoice Ed25519 signature verification failed.")
+    try:
+        ok = verify_payload(invoice.signable_payload(), invoice.signature, expected_provider_pub, sig_alg=invoice.sig_alg)
+    except UnsupportedAlgorithmError as exc:
+        raise PaymentError(str(exc)) from exc
+    if not ok:
+        raise PaymentError(f"Invoice '{invoice.sig_alg}' signature verification failed.")
     if invoice.expires_at <= current:
         raise PaymentError("Invoice has expired; request a new quote.")
 
@@ -253,6 +271,7 @@ class CryptoPaymentProof:
     voucher_id: str = ""
     payer_public_key: str = ""
     signature: str = ""
+    sig_alg: str = DEFAULT_SIG_ALG
 
     @property
     def replay_key(self) -> str:
@@ -263,7 +282,7 @@ class CryptoPaymentProof:
         return f"voucher:{self.voucher_id}"
 
     def signable_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "invoice_id": self.invoice_id,
             "method": self.method,
             "chain_id": self.chain_id,
@@ -274,6 +293,9 @@ class CryptoPaymentProof:
             "voucher_id": self.voucher_id,
             "payer_public_key": self.payer_public_key,
         }
+        if self.sig_alg != DEFAULT_SIG_ALG:
+            payload["sig_alg"] = self.sig_alg
+        return payload
 
     def to_dict(self) -> dict[str, Any]:
         payload = self.signable_payload()
@@ -296,11 +318,12 @@ class CryptoPaymentProof:
             voucher_id=str(data.get("voucher_id", "")),
             payer_public_key=str(data.get("payer_public_key", "")),
             signature=str(data.get("signature", "")),
+            sig_alg=str(data.get("sig_alg", DEFAULT_SIG_ALG)).strip().lower(),
         )
 
 
 def create_signed_voucher_proof(invoice: InferenceInvoice, payer_key: KeyPair) -> CryptoPaymentProof:
-    """Create an instant Ed25519-signed micropayment voucher bound to an invoice."""
+    """Create an instant signed micropayment voucher bound to an invoice."""
     unsigned = CryptoPaymentProof(
         invoice_id=invoice.invoice_id,
         method="signed_voucher",
@@ -311,8 +334,9 @@ def create_signed_voucher_proof(invoice: InferenceInvoice, payer_key: KeyPair) -
         voucher_id=f"vch_{secrets.token_hex(12)}",
         payer_public_key=payer_key.public_key_b64,
         signature="",
+        sig_alg=payer_key.sig_alg,
     )
-    sig = sign_payload(unsigned.signable_payload(), payer_key.private_key_b64)
+    sig = sign_payload(unsigned.signable_payload(), payer_key.private_key_b64, sig_alg=payer_key.sig_alg)
     return CryptoPaymentProof(
         invoice_id=unsigned.invoice_id,
         method=unsigned.method,
@@ -323,6 +347,7 @@ def create_signed_voucher_proof(invoice: InferenceInvoice, payer_key: KeyPair) -
         voucher_id=unsigned.voucher_id,
         payer_public_key=unsigned.payer_public_key,
         signature=sig,
+        sig_alg=unsigned.sig_alg,
     )
 
 
@@ -345,8 +370,8 @@ def encode_payment_header(proof: CryptoPaymentProof) -> str:
 def decode_payment_header(header_value: str) -> CryptoPaymentProof:
     try:
         raw = base64.urlsafe_b64decode(header_value.encode("ascii"))
-        if len(raw) > 8192:
-            raise PaymentError("Payment proof header exceeds 8 KiB limit.")
+        if len(raw) > 16384:
+            raise PaymentError("Payment proof header exceeds 16 KiB limit.")
         return CryptoPaymentProof.from_dict(json.loads(raw.decode("utf-8")))
     except PaymentError:
         raise
@@ -416,8 +441,17 @@ class SignedVoucherVerifier:
             )
         if not self.allow_any_valid_key and proof.payer_public_key not in self.trusted_payer_pubkeys:
             raise PaymentError("Payer channel public key is not trusted by this provider.")
-        if not verify_payload(proof.signable_payload(), proof.signature, proof.payer_public_key):
-            raise PaymentError("Payment voucher Ed25519 signature verification failed.")
+        try:
+            ok = verify_payload(
+                proof.signable_payload(),
+                proof.signature,
+                proof.payer_public_key,
+                sig_alg=proof.sig_alg,
+            )
+        except UnsupportedAlgorithmError as exc:
+            raise PaymentError(str(exc)) from exc
+        if not ok:
+            raise PaymentError(f"Payment voucher '{proof.sig_alg}' signature verification failed.")
 
 
 class EvmJsonRpcVerifier:

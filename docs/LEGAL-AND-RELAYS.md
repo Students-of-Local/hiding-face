@@ -1,133 +1,117 @@
-# Legal, Constitutional, and Relay Architecture Notes
+# Legal, Constitutional, Caselaw, and Relay Architecture Notes
 
-*This document summarizes the constitutional principles, statutory
-boundaries, and relay/debrid trade-offs that informed Hiding Face's
-technical design. It is general informational commentary, not legal
-advice. Consult qualified counsel for your jurisdiction and deployment.*
+*This document summarizes verified U.S. judicial precedents, constitutional
+principles, pending and international legislation, and relay/debrid
+boundaries that shaped Hiding Face's engineering design. It is general
+informational commentary, not legal advice. Consult qualified counsel for
+your jurisdiction and deployment.*
 
-## 1. Constitutional Principles Behind Privacy-Preserving Software
+## 1. Verified U.S. Caselaw Reference and Engineering Mapping
 
-Hiding Face is built as clean-room, MIT-licensed, general-purpose
-software that hosts zero models and collects zero personal data. Four
-well-established U.S. constitutional principles explain why separating
-software protocols from centralized identity honeypots matters:
+Every core boundary in Hiding Face (zero hosted models, zero PII, neutral
+protocol software, fail-closed declarative rulepacks, non-custodial HTTP
+402 settlement, and clean-room brand independence) maps directly to
+verified U.S. appellate and Supreme Court precedent:
 
-### First Amendment: Source Code as Speech and Anonymous Association
+| Case and Citation | Verified Holding / Principle | Hiding Face Engineering Invariant |
+| --- | --- | --- |
+| *Van Loon v. Department of the Treasury*, No. 23-50669 (5th Cir. Nov. 26, 2024) | Immutable, unownable protocol code (such as immutable smart contracts) is not "property" subject to IEEPA sanctions; the court applied *Loper Bright* and rejected OFAC deference. | Hiding Face ships immutable, MIT-licensed open-source protocol software with zero hosted relays, zero admin keys, zero custody, and zero protocol fees. |
+| *Loper Bright Enterprises v. Raimondo*, 603 U.S. 369 (2024) | Overruled *Chevron* deference; federal courts must exercise independent judgment when interpreting statutes rather than deferring to agency expansions. | Policy rules are kept explicit and tied to enacted text or published rules in versioned JSON (`policy/*.json`), never hidden in opaque server logic. |
+| *West Virginia v. EPA*, 597 U.S. 697 (2022) | Under the Major Questions Doctrine, agencies need clear congressional authorization before asserting sweeping authority of major economic or political significance. | Hiding Face separates statutory baselines (`trace-act-hr11301.json`) from optional stricter operator policies (`strict-zero-trust.json`, `open-local-only.json`). |
+| *FCC v. Fox Television Stations, Inc.*, 567 U.S. 239 (2012) | Fifth Amendment Due Process requires fair notice of what conduct is forbidden or required before civil penalties may be imposed. | Every compute/parameter/origin threshold is human-readable, diffable, cryptographically signable, and evaluated fail-closed locally before transfer. |
+| *Sony Corp. of America v. Universal City Studios, Inc.*, 464 U.S. 417 (1984) | Neutral distribution technology capable of substantial noninfringing uses does not create secondary liability merely because third parties could misuse it. | Hiding Face is a general-purpose content-addressed Merkle verification, compliance-gating, and P2P inference framework built for lawful open weights and local AI. |
+| *MGM Studios, Inc. v. Grokster, Ltd.*, 545 U.S. 913 (2005) | Actively inducing unlawful use (through marketing, circumvention tooling, or business models built on infringement) destroys *Sony* protection. | Hiding Face prohibits circumvention features, hosts zero third-party weights, runs zero trackers, and enforces fail-closed compliance checks on covered tiers. |
+| *Junger v. Daley*, 209 F.3d 481 (6th Cir. 2000); *Universal City Studios, Inc. v. Corley*, 273 F.3d 429 (2d Cir. 2001); *Bernstein v. U.S. Dept. of Justice*, 176 F.3d 1132 (9th Cir. 1999) *(panel opinion withdrawn on grant of rehearing en banc)* | Computer source code is expressive speech protected by the First Amendment, though *Corley* distinguished functional anti-circumvention exploits subject to content-neutral DMCA limits. | Publishing clean-room cryptographic verification, P2P transport, and policy software without hosting regulated weights or circumvention tools stays squarely inside protected software publication. |
+| *McIntyre v. Ohio Elections Commission*, 514 U.S. 334 (1995); *NAACP v. Alabama*, 357 U.S. 449 (1958); *Watchtower Bible & Tract Society of New York, Inc. v. Village of Stratton*, 536 U.S. 150 (2002) | First Amendment protections for anonymous speech and association limit compelled real-name registration and blanket licensing permits for ordinary expression. | Uncovered `open` local models require zero account, zero ID, and zero token; regulated `covered` transfers accept blinded zero-PII attestations so peer networks never build real-name dossiers. |
+| *Carpenter v. United States*, 585 U.S. 296 (2018) *(limiting Smith v. Maryland, 442 U.S. 735 (1979) and United States v. Miller, 425 U.S. 435 (1976))* | While *Carpenter* narrowed the Third-Party Doctrine for pervasive digital location tracking, personal dossiers stored on commercial platforms still create severe privacy and subpoena exposure. | Peer nodes store zero names, zero emails, zero government IDs, zero prompts, and zero IP-to-identity logs. Compliance receipts record only opaque salted hex commitments. |
+| *Jack Daniel's Properties, Inc. v. VIP Products LLC*, 599 U.S. 140 (2023) | Using another company's mark as a source identifier loses automatic *Rogers* First Amendment immunity and faces standard likelihood-of-confusion trademark scrutiny. | Hiding Face uses a clean-room obsidian-and-gold oval mark (`scripts/build_brand.py`), distinct CLI commands (`hidf` / `hidingface`), distinct wire headers (`X-HidingFace-*`), and explicit non-affiliation notices. |
+| *New Kids on the Block v. News America Publishing, Inc.*, 971 F.2d 302 (9th Cir. 1992) | Nominative fair use permits naming third-party trademarks solely to identify compatibility when no more of the mark is used than necessary and no sponsorship is implied. | Third-party product names (such as Rainbow Wallet, MetaMask, Ollama, vLLM, and llama.cpp) appear solely in plain text to describe technical interoperability, with zero third-party logos or implied endorsement. |
 
-- **Code as protected expression:** Federal courts of appeals have
-  recognized that computer source code is protected expression under the
-  First Amendment, including *Bernstein v. U.S. Department of Justice*,
-  176 F.3d 1132 (9th Cir. 1999), *Junger v. Daley*, 209 F.3d 481 (6th
-  Cir. 2000), and *Universal City Studios, Inc. v. Corley*, 273 F.3d 429
-  (2d Cir. 2001). Publishing neutral cryptographic verification,
-  peer-to-peer transport, and policy-evaluation software without hosting
-  regulated weights or circumvention tools remains squarely within
-  protected software publication.
-- **Anonymous speech and registration burdens:** The U.S. Supreme Court
-  has consistently recognized that mandatory real-name registration for
-  ordinary speech chills protected expression (*McIntyre v. Ohio
-  Elections Commission*, 514 U.S. 334 (1995); *NAACP v. Alabama*, 357
-  U.S. 449 (1958); *Watchtower Bible & Tract Society of New York, Inc.
-  v. Village of Stratton*, 536 U.S. 150 (2002)).
-- **Least-restrictive technical alternative:** Where Congress or an
-  agency asserts a national security interest over specific frontier or
-  foreign-adversary cyber tools, restrictions on speech-adjacent tools
-  still face tailoring scrutiny. Hiding Face's blinded Ed25519
-  Compliance Attestation Token demonstrates that statutory gating on
-  covered models does not require centralized identity dossiers on model
-  hubs or blanket ID checks on uncovered local models.
+## 2. Adapting to Pending and Future Laws Without Rewrites
 
-### Fourth Amendment: Avoiding Centralized PII Honeypots
+Legislation affecting AI weights, compute thresholds, and cryptography will
+continue to evolve across U.S. federal, U.S. state, and international
+jurisdictions:
 
-- Under the traditional Third-Party Doctrine (*Smith v. Maryland*, 442
-  U.S. 735 (1979); *United States v. Miller*, 425 U.S. 435 (1976)),
-  personal identity and activity logs held by centralized commercial
-  platforms have historically received weaker Fourth Amendment
-  protection, even after the Supreme Court's limits on pervasive digital
-  tracking in *Carpenter v. United States*, 585 U.S. 296 (2018).
-- By storing zero names, zero emails, zero government IDs, and zero
-  IP-to-identity tables on peer nodes and indexers, Hiding Face
-  eliminates the centralized PII honeypot by architecture.
+- **U.S. TRACE Act (H.R. 11301, introduced Dec 9, 2026):** Targets covered
+  foreign-adversary models, offensive cyber capabilities, and Commerce-defined
+  frontier thresholds (`policy/trace-act-hr11301.json`).
+- **EU AI Act General-Purpose AI (Regulation (EU) 2024/1689, Art. 51):**
+  Establishes a `10^25` FLOPs cumulative training compute presumption for
+  systemic-risk GPAI models (`policy/eu-ai-act-gpai.json`).
+- **Future national, state, or sectoral rules:** Operators running across
+  multiple jurisdictions compose any number of rulepacks using strictest-wins
+  lattice composition (`hidf policy compose trace-act-hr11301 eu-ai-act-gpai`
+  or repeatable `--policy` flags on `serve`, `provide`, `publish`, and `pull`).
+  Rulepacks support Ed25519 and post-quantum NIST FIPS 204 signatures
+  (`sign_policy_dict` / `verify_policy_signature`) so compliance updates can be
+  distributed and verified without trusting a central server.
+- **Fail-closed revocations:** Compromised IAP keys, revoked tokens, or
+  retracted publishers are blocked immediately via durable `RevocationList`
+  enforcement (`hidf attest revoke`) across both Python and Rust implementations.
 
-### Fifth Amendment Due Process: Clear, Auditable Rules
+## 3. End-to-End Privacy and Post-Quantum Resilience
 
-- Civil penalties tied to shifting technical thresholds (such as future
-  Department of Commerce capability rules under the proposed TRACE Act,
-  H.R. 11301) create fair-notice risk for developers and operators.
-- Hiding Face externalizes every classification threshold into
-  versioned, human-readable JSON rulepacks (`policy/*.json`) with
-  fail-closed defaults so operators know exactly what a node allows or
-  blocks before running it.
+Hiding Face defends individual and peer privacy against both present-day
+correlation attacks and future quantum adversaries ("harvest now, decrypt
+later"):
 
-## 2. Debrid Services and Caching Relays
+1. **Post-quantum signatures (`ml-dsa-65` and hybrid `ed25519+ml-dsa-65`):**
+   Supported natively in both Python (OpenSSL 3.5+ via `cryptography`) and
+   the memory-safe Rust core (`fips204` NIST FIPS 204 + `ed25519-dalek`),
+   verified byte-for-byte via `spec/conformance_v1.json`. Hybrid mode requires
+   both classical Ed25519 and lattice-based ML-DSA-65 verification to succeed.
+2. **Post-quantum hash agility (`sha256`, `sha3_256`, `sha512`, `sha3_512`, `blake2b`):**
+   Operators can opt into 512-bit hashes (`sha3_512` / `sha512`) for 256-bit
+   post-quantum preimage resistance under Grover's algorithm on both Merkle
+   roots and blinded subject commitments.
+3. **Transport & peer privacy:**
+   - TLS 1.2+ minimum (enabling OpenSSL 3.5+ TLS 1.3 hybrid `X25519MLKEM768`
+     key exchange automatically with compatible peers/mirrors).
+   - Native RFC 1928 SOCKS5h routing (`--proxy socks5h://127.0.0.1:9050`) with
+     remote DNS (`ATYP=0x03`) and `.onion` Tor hidden service support.
+   - Randomized chunk fetch ordering (`secrets.SystemRandom().shuffle`) to
+     reduce sequential traffic-analysis fingerprinting across swarm peers.
+   - Neutral `User-Agent: HidingFace/1`, sanitized `INTERNAL_ERROR` responses
+     with zero stack or filesystem path leakage, SSRF blocking of cloud
+     link-local metadata endpoints (`169.254.169.254`, `metadata.google.internal`),
+     and zero IP/prompt logging in compliance receipts.
 
-Debrid services and high-bandwidth caching relays fetch peer-to-peer
-content on behalf of end users, cache chunks, and serve them back over
-standard HTTPS.
+## 4. Debrid Services and Caching Relays
 
-### Why Merkle Content Addressing Works With Relays
+Debrid services and caching relays fetch peer-to-peer content on behalf of
+end users and serve cached chunks over HTTPS.
 
-Because Hiding Face identifies every artifact by its domain-separated
-SHA-256 Merkle root and verifies every chunk on arrival:
+- **Integrity without trust:** Because every Hiding Face artifact is
+  addressed by its domain-separated Merkle root and verified chunk-by-chunk,
+  a client never has to trust a caching mirror for integrity. One flipped bit
+  triggers immediate SHA-256 rejection and peer quarantine.
+- **Liability boundaries:** Operating a centralized commercial debrid cache
+  that knowingly stores and monetizes copyrighted or restricted files strips
+  away passive-conduit safe harbors. Students of Local operates zero hosted
+  debrid or relay servers. Self-hosted community mirrors that want zero
+  covered-model attestation duties run with `--policy open-local-only`,
+  refusing all covered artifacts fail-closed.
+- **No evasion tooling:** Privacy layers (Tor, SOCKS5h, TLS) protect peers
+  against passive surveillance and IP harvesting; they do not exempt an
+  operator from applicable copyright, export-control, or statutory duties.
 
-- Clients do not need to trust a caching relay or CDN mirror for
-  integrity. A single flipped bit fails SHA-256 verification and
-  triggers automatic peer quarantine.
-- Clients behind strict NAT or mobile networks can pull chunks over
-  plain HTTPS (`https://` TLS is supported directly and over SOCKS5h/Tor)
-  from any self-hosted caching mirror or compatible relay.
-
-### Legal Risk Boundaries for Relay and Debrid Operators
-
-Real-world enforcement actions against centralized debrid providers show
-where legal liability arises: operating a centralized commercial cache
-that knowingly stores and monetizes copyrighted or restricted third-party
-files strips away passive-conduit safe harbors.
-
-Hiding Face enforces three structural boundaries:
-
-1. **Students of Local operates zero hosted debrid or relay servers.**
-   This repository ships protocol code only.
-2. **Operators choose their own compliance profile.** A community mirror
-   or self-hosted relay that wants zero attestation obligations runs with
-   `--policy open-local-only`, refusing all covered artifacts outright.
-   An operator that serves covered artifacts enforces fail-closed
-   `X-HidingFace-Attestation` verification on every chunk.
-3. **Never use relays to evade lawful duties.** Technical privacy layers
-   (Tor, SOCKS5h, TLS relays) protect users against passive surveillance
-   and peer IP exposure; they do not exempt an operator from applicable
-   copyright, export-control, or statutory obligations in their
-   jurisdiction.
-
-## 3. Non-Custodial Crypto Settlement (FinCEN Context)
+## 5. Non-Custodial Crypto Settlement (FinCEN Context)
 
 Hiding Face's HTTP 402 inference protocol is strictly non-custodial:
 
-- The software never holds user funds, never pools deposits, never
-  operates an escrow or relay treasury, and takes zero protocol fees.
+- The software never holds user funds, never pools deposits, never operates
+  an escrow or treasury, and collects zero protocol fees.
 - Payments settle directly from the requester's self-custodied wallet
-  (such as Rainbow Wallet, MetaMask, Rabby, or Coinbase Wallet via
-  EIP-681 URIs) to the provider's own EVM address, verified directly
-  against an operator-chosen JSON-RPC endpoint.
-- Under FinCEN's 2019 Convertible Virtual Currency Guidance
-  (`FIN-2019-G001`), publishing non-custodial software and unhosted
-  wallet tooling is distinct from acting as a money transmitter.
-  Individual providers earning revenue from inference remain responsible
-  for their own tax reporting, sanctions (OFAC) screening, and local
-  regulatory compliance.
+  (Rainbow Wallet, MetaMask, Rabby, or Coinbase Wallet via EIP-681 URIs) to
+  the provider's own EVM address, verified directly against an operator-chosen
+  JSON-RPC endpoint.
+- Under FinCEN's 2019 Convertible Virtual Currency Guidance (`FIN-2019-G001`)
+  and the Fifth Circuit's reasoning in *Van Loon*, publishing non-custodial
+  protocol software is distinct from acting as a money transmitter. Individual
+  providers earning revenue remain responsible for their own tax reporting,
+  sanctions screening, and local compliance.
 - Voluntary donations sent to `0x243eeB1ae280044bcAA675185f1907477dfFd6a5`
-  are strictly for legal maintenance, compliance research, and
-  open-source upkeep of the Hiding Face framework. They do not buy
-  hosted models, relay services, or inference compute.
-
-## 4. Trademark and Trade-Dress Independence
-
-- Hiding Face is an independent open-source project by Students of Local
-  and is not affiliated with, endorsed by, or sponsored by Hugging Face,
-  Inc., Rainbow, MetaMask, or any other third party.
-- All brand assets are generated programmatically from clean-room
-  geometric code (`scripts/build_brand.py`) using a distinct obsidian-and-gold
-  oval mark, distinct CLI binary (`hidingface`), distinct wire headers
-  (`X-HidingFace-*`), and a distinct local workbench UI.
-- Neither the repository nor its screenshots host or promote third-party
-  proprietary model weights.
+  are strictly for legal maintenance, compliance tracking, and open-source
+  upkeep of the Hiding Face framework. They do not purchase hosted models,
+  relay capacity, or inference compute.

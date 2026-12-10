@@ -10,7 +10,7 @@
   <a href="#support-hiding-face"><img src="https://img.shields.io/badge/donate-crypto-F5C542.svg" alt="Donate with crypto"></a>
 </p>
 
-Hiding Face is an independent, self-hosted Python protocol framework for peer-to-peer AI artifact verification, adaptive TRACE Act (H.R. 11301) policy enforcement, and direct crypto-paid peer inference. **This project publishes software only: we operate no central hub, host zero models, and collect zero user data.**
+Hiding Face (`hidf` / `hidingface`) is an independent, self-hosted, post-quantum-ready protocol framework (Python SDK + memory-safe Rust core) for peer-to-peer AI artifact verification, adaptive multi-jurisdiction compliance policy enforcement, and direct crypto-paid peer inference. **This project publishes software only: we operate no central hub, host zero models, and collect zero user data.**
 
 <p align="center">
   <img src="assets/brand/ui-screenshot.png" alt="Hiding Face local protocol workbench showing zero centrally hosted models, operator local manifests, active TRACE policy, and 402 quote tab">
@@ -18,56 +18,64 @@ Hiding Face is an independent, self-hosted Python protocol framework for peer-to
 
 ## Why Hiding Face exists
 
-On December 9, 2026, U.S. Reps. Josh Gottheimer (D-NJ) and John Moolenaar (R-MI) introduced the **TRACE Act (H.R. 11301)**, proposing KYC identity checks on centralized repository platforms for covered AI models.
+On December 9, 2026, U.S. Reps. Josh Gottheimer (D-NJ) and John Moolenaar (R-MI) introduced the **TRACE Act (H.R. 11301)**, proposing KYC identity checks on centralized repository platforms for covered AI models. Similar compute-threshold regimes (such as **EU AI Act Art. 51 GPAI** at `10^25` FLOPs) are emerging globally.
 
-Hiding Face gives developers and self-hosted operators a clean-room software framework that separates cryptographic verification and compliance checks from centralized hubs:
+Hiding Face gives developers and self-hosted operators a future-proof, clean-room software framework built for longevity, privacy, and lawful compliance:
 
-1. **Zero hosted models or PII:** This repository contains only MIT-licensed Python code, JSON policy templates, and original vector art. Operators run their own nodes on their own hardware with zero central servers or accounts.
-2. **Direct P2P crypto-paid inference (`hidingface.inference`, `hidingface.payments`):** Any operator can expose a local inference backend (`llama-server`, Ollama, vLLM, Local Studio, or any custom `InferenceBackend`) over HTTP `402 Payment Required` with Ed25519-signed invoices, **EIP-681 payment URIs compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet**, pure-stdlib EVM JSON-RPC verification (ETH and USDC on Base, Ethereum, Arbitrum, Optimism, and Polygon), and replay protection.
-3. **Zero-PII TRACE Act compliance (`hidingface.policy`, `hidingface.attestation`):** Uncovered local artifacts (`open` tier) run with zero account and zero token. Regulated artifacts (`covered` tier) fail closed unless accompanied by a short-lived Ed25519 **Compliance Attestation Token (CAT)** issued off-band by a trusted Identity Attestation Provider. Tokens reject all PII fields (`name`, `email`, `ssn`, `passport`, `address`, `ip_address`) and log only salted commitments to a hash-chained receipt ledger.
-4. **Adaptive declarative rulepacks (`policy/*.json`):** Adapt immediately as legislation or Commerce rulemaking changes by swapping one JSON policy file (`trace-act-hr11301`, `strict-zero-trust`, `open-local-only`, or custom JSON).
-5. **Streaming Merkle P2P and safe formats (`hidingface.store`, `hidingface.swarm`, `hidingface.security`):** Constant-memory streaming SHA-256 chunking and verification, multi-peer Peer Exchange (`/v1/peers`), automatic quarantine of peers returning corrupted chunks, TLS + Tor/SOCKS5h routing (`--proxy socks5h://127.0.0.1:9050`), and automatic blocking of `.pkl`, `.pt`, `.pth`, `.ckpt`, `.bin`, raw pickle headers, PyTorch ZIP pickle payloads, symlinks, and path traversal.
+1. **Zero hosted models or PII:** This repository contains only MIT-licensed Python and Rust source code, declarative JSON policy templates, cross-language conformance vectors, and original vector art. Operators run their own nodes on their own hardware with zero central servers, zero accounts, and zero telemetry.
+2. **Post-quantum & crypto-agile by design (`hidingface.crypto`, `rust/`):** Supports classical **Ed25519**, native **NIST FIPS 204 ML-DSA-65**, and **Hybrid `ed25519+ml-dsa-65`** signatures plus agile hashes (`sha256`, `sha3_256`, `blake2b`, `sha512`, `sha3_512`) across both Python (OpenSSL 3.5+) and our `#![forbid(unsafe_code)]` Rust core (`fips204` + `ed25519-dalek`), verified byte-for-byte via [spec/conformance_v1.json](spec/conformance_v1.json).
+3. **Adaptive multi-jurisdiction policy lattice & revocations (`hidingface.policy`, `hidingface.attestation`):** Compose multiple laws at once with strictest-wins lattice rules (`hidf policy compose trace-act-hr11301 eu-ai-act-gpai`), verify cryptographically signed policy updates, and enforce durable fail-closed `RevocationList` checks on tokens, IAP issuer keys, and publishers.
+4. **Direct P2P crypto-paid inference (`hidingface.inference`, `hidingface.payments`):** Expose a local inference backend (`llama-server`, Ollama, vLLM, Local Studio, or any custom `InferenceBackend`) over HTTP `402 Payment Required` with signed invoices, **EIP-681 payment URIs compatible with Rainbow Wallet, MetaMask, Rabby, and Coinbase Wallet**, pure-stdlib EVM JSON-RPC verification (ETH and USDC on Base, Ethereum, Arbitrum, Optimism, and Polygon), and replay protection.
+5. **Privacy-first P2P swarm, anti-leeching, & untraceable mask rotation (`hidingface.store`, `hidingface.swarm`, `hidingface.reputation`, `hidingface.sentinel`):** Constant-memory streaming chunking, randomized chunk fetch order, neutral `User-Agent: HidingFace/1`, TLS 1.2+/1.3 + RFC 1928 SOCKS5h/Tor routing (`.onion` supported), cloud metadata SSRF blocking (including decimal/hex/IPv4-mapped IPv6), anti-leeching throttling with verified seeder priority, zero-PII pseudonymous seeder leaderboard with nullifier-guarded `change_mask()` rotation (wipes seeding history, preserves quantized secret trust score), and an ephemeral RAM-only `AntiSpySentinel` that bans surveillance crawlers, honeypot probes, and existence-oracle bots without blocking legitimate users.
+6. **Train-and-publish, deep malware/spy-model screening, & amorphous continuous fuzzing (`hidingface.training`, `hidingface.scanner`, `hidingface.amorphous`):** Publish freshly trained checkpoints directly with verifiable provenance (`hidf train-publish`), deep container/polyglot/SSTI/ONNX-traversal scanning (`hidf scan`), behavioral canary probing for covert exfiltration beacons, and a CSPRNG-seeded polymorphic adversarial test gate (`hidf security-audit`) running continuously in CI.
 
-## Framework architecture
+## Hybrid architecture (Python SDK + Rust core)
 
-| Seam / Protocol | Purpose | Built-in implementations |
+| Component / Seam | Purpose | Built-in implementations |
 | --- | --- | --- |
-| `InferenceBackend` | Execute local model inference | `OpenAICompatibleBackend` (llama-server, Ollama, vLLM), `EchoTestBackend` |
+| `rust/` (`hidingface-core` + `hidf` binary) | Zero-runtime memory-safe verification & policy CLI (`#![forbid(unsafe_code)]`) | `ed25519-dalek`, NIST FIPS 204 `fips204`, `sha2`/`sha3`/`blake2`, lattice policy composer |
+| `InferenceBackend` | Execute local model inference in Python | `OpenAICompatibleBackend` (llama-server, Ollama, vLLM), `EchoTestBackend` |
 | `PaymentVerifier` | Verify P2P crypto settlement on HTTP 402 | `EvmJsonRpcVerifier` (native ETH + ERC-20 USDC), `SignedVoucherVerifier` |
-| `AttestationProvider` | Issue zero-PII Ed25519 compliance tokens | `LocalEd25519IAP` (pluggable for external OIDC/eID/KYC IAPs) |
-| `PolicyRulepack` | Classify `open` / `covered` / `blocked` artifacts | `trace-act-hr11301.json`, `strict-zero-trust.json`, `open-local-only.json` |
-| `SwarmNode` / `SwarmClient` | Content-addressed Merkle P2P transport | Multi-peer striping, PEX, quarantine, TLS + RFC 1928 SOCKS5h/Tor client |
+| `AttestationProvider` | Issue zero-PII Ed25519 / ML-DSA-65 compliance tokens | `LocalEd25519IAP` + `RevocationList` (pluggable for external OIDC/eID/KYC IAPs) |
+| `PolicyRulepack` | Classify `open` / `covered` / `blocked` artifacts & compose laws | `trace-act-hr11301.json`, `eu-ai-act-gpai.json`, `strict-zero-trust.json`, `open-local-only.json` |
+| `SwarmNode` / `SwarmClient` | Content-addressed Merkle P2P transport | Multi-peer striping, PEX, `/v1/capabilities`, quarantine, TLS + RFC 1928 SOCKS5h/Tor client |
 
 ## Quick start
 
-Requires Python 3.11 or newer.
+### Python SDK & CLI (`hidf` / `hidingface`)
+
+Requires Python 3.11 or newer. Installs both `hidf` (short alias) and `hidingface`:
 
 ```sh
 pip install -e .
 ```
 
-### 1. Index and serve your own local safe artifact
+### 1. Index and serve your own local safe artifact (classical or post-quantum hybrid)
 
 ```sh
-# Pack and sign a local safe file (.gguf, .safetensors, or .onnx) on your own machine
-hidingface publish ./my-local-model.gguf \
+# Pack and sign with Hybrid Ed25519 + NIST FIPS 204 ML-DSA-65 and SHA3-512
+hidf publish ./my-local-model.gguf \
   --id local/my-model-8b \
   --origin US \
   --params 8.0 \
+  --hash-alg sha3_512 \
+  --sig-alg ed25519+ml-dsa-65 \
   --sign
 
-# Run a self-hosted peer node
-hidingface serve --host 127.0.0.1 --port 7744 --policy trace-act-hr11301
+# Compose U.S. TRACE Act + EU AI Act GPAI policies simultaneously on one peer node
+hidf serve --host 127.0.0.1 --port 7744 \
+  --policy trace-act-hr11301 \
+  --policy eu-ai-act-gpai
 
 # Pull and verify from a peer you trust (add --proxy socks5h://127.0.0.1:9050 for Tor)
-hidingface pull local/my-model-8b --peer http://127.0.0.1:7744
+hidf pull local/my-model-8b --peer http://127.0.0.1:7744
 ```
 
 ### 2. Provide and pay for P2P inference with crypto (Rainbow Wallet / EVM)
 
 ```sh
 # Provider: wrap a local llama-server/Ollama/vLLM server and accept USDC on Base (chain 8453)
-hidingface provide \
+hidf provide \
   --backend openai \
   --upstream-url http://127.0.0.1:8080 \
   --payout-address 0xYourProviderAddressHere \
@@ -77,20 +85,49 @@ hidingface provide \
   --rpc-url https://mainnet.base.org
 
 # Requester: fetch a signed HTTP 402 quote containing an EIP-681 URI for Rainbow Wallet
-hidingface quote local/my-model-8b --provider http://127.0.0.1:7755 --out invoice.json
+hidf quote local/my-model-8b --provider http://127.0.0.1:7755 --out invoice.json
 
 # Pay the EIP-681 URI in Rainbow Wallet / MetaMask / Rabby, then submit the confirmed tx hash
-hidingface infer local/my-model-8b \
+hidf infer local/my-model-8b \
   --provider http://127.0.0.1:7755 \
   --prompt "Explain content-addressed Merkle trees." \
   --invoice invoice.json \
   --tx-hash 0xYourConfirmedTxHash
 ```
 
-### 3. Local protocol workbench
+### 3. Standalone Rust static `hidf` binary (optional, zero Python runtime)
 
 ```sh
-hidingface ui
+cargo build --release --manifest-path rust/Cargo.toml
+./rust/target/release/hidf capabilities
+./rust/target/release/hidf policy-compose policy/trace-act-hr11301.json policy/eu-ai-act-gpai.json
+./rust/target/release/hidf verify-manifest ./path/to/manifest.hfm.json
+```
+
+### 4. Train-and-publish, mask rotation, anti-leech, and amorphous security audit
+
+```sh
+# Scan and publish a freshly trained checkpoint with provenance + Hybrid PQ signature
+hidf train-publish ./lora_checkpoint.safetensors \
+  --id local/my-finetune-8b --origin US --params 8.0 \
+  --steps 1200 --framework pytorch --hash-alg sha3_512 --sig-alg ed25519+ml-dsa-65 --sign
+
+# Initialize a pseudonymous seeder mask, view leaderboard, and rotate via change-mask
+hidf mask init --pseudonym QuietCedar --sig-alg ed25519+ml-dsa-65
+hidf leaderboard
+hidf mask change --pseudonym SilverPine
+
+# Run a peer node with anti-leeching + anti-spy sentinel active
+hidf serve --host 127.0.0.1 --port 7744 --anti-leech
+
+# Run the amorphous polymorphic adversarial security audit (fresh mutations every run)
+hidf security-audit --iterations 40
+```
+
+### 5. Local protocol workbench
+
+```sh
+hidf ui
 ```
 
 ## Python SDK
@@ -98,12 +135,13 @@ hidingface ui
 ```python
 import hidingface
 
+kp = hidingface.KeyPair.generate(sig_alg="ed25519+ml-dsa-65")
 manifest = hidingface.publish(
     source_path="./my-local-model.gguf",
     model_id="local/my-model-7b",
     origin_country="US",
     parameters_billions=7.0,
-    signing_key=hidingface.KeyPair.generate(),
+    signing_key=kp,
 )
 
 # Call a peer inference node with automatic HTTP 402 settlement callback
@@ -120,12 +158,12 @@ See runnable examples in [examples/p2p_paid_inference.py](examples/p2p_paid_infe
 
 ## Documentation
 
-- [Wire Protocol Specification (v1)](docs/PROTOCOL.md): Versioned HTTP routes, headers, Merkle math, EIP-681 invoices, and error codes for polyglot clients.
+- [Wire Protocol Specification (v1)](docs/PROTOCOL.md): Versioned HTTP routes, `/v1/capabilities`, post-quantum `ml-dsa-65` and hybrid `ed25519+ml-dsa-65` encoding, Merkle math, EIP-681 invoices, and error codes.
+- [Legal, Constitutional, Caselaw, and Relay Notes](docs/LEGAL-AND-RELAYS.md): Verified U.S. caselaw engineering table (*Van Loon*, *Loper Bright*, *West Virginia v. EPA*, *FCC v. Fox*, *Sony*, *Grokster*, *Junger*, *Corley*, *McIntyre*, *Carpenter*, *Jack Daniel's*, *New Kids*), pending/international laws, post-quantum privacy model, debrid boundaries, and FinCEN context.
+- [Architecture Decision Records](docs/adr/): Recorded rationale for decoupled attestations (ADR-0001), safe Merkle swarms (ADR-0002), non-custodial HTTP 402 settlement (ADR-0003), and post-quantum crypto-agility + Rust core (ADR-0004).
 - [Architecture](docs/ARCHITECTURE.md): Merkle chunking, wire protocol, and zero-PII attestation flow.
 - [P2P Inference & Crypto Payments](docs/INFERENCE.md): HTTP 402 settlement, EIP-681 Rainbow Wallet URIs, ETH/USDC JSON-RPC verification, and replay defense.
-- [Compliance Model](docs/COMPLIANCE.md): Proposed TRACE Act (H.R. 11301) scope and adaptive JSON policy packs.
-- [Legal, Constitutional, and Relay Notes](docs/LEGAL-AND-RELAYS.md): First, Fourth, and Fifth Amendment framing, debrid/caching relay boundaries, non-custodial FinCEN boundaries, and trademark independence.
-- [Architecture Decision Records](docs/adr/): Recorded rationale for decoupled attestations, safe Merkle swarms, and non-custodial HTTP 402 settlement.
+- [Compliance Model](docs/COMPLIANCE.md): Proposed TRACE Act (H.R. 11301) scope, EU AI Act GPAI composition, and adaptive JSON policy packs.
 - [Decentralization](docs/DECENTRALIZATION.md): Peer Exchange (PEX), Tor/SOCKS5h routing, and multi-forge git mirroring via `scripts/mirror_repo.sh`.
 - [Security Policy](SECURITY.md): Vulnerability reporting, defense boundaries, and threat-model limits.
 
@@ -140,7 +178,7 @@ Accepted on Ethereum and EVM-compatible networks (ETH, USDC, Base, Arbitrum, Opt
 ```
 
 - Verify on [Etherscan](https://etherscan.io/address/0x243eeB1ae280044bcAA675185f1907477dfFd6a5)
-- Print from the CLI anytime with `hidingface donate`
+- Print from the CLI anytime with `hidf donate` (or `hidingface donate`)
 
 ## Legal and Trademark Notice
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 import socket
 import ssl
 import struct
@@ -28,22 +29,45 @@ from hidingface._io import decode_chunked_body
 from hidingface.attestation import (
     AttestationError,
     ReceiptLedger,
+    RevocationList,
     TrustedIssuerRegistry,
     decode_token_header,
     encode_token_header,
     verify_attestation_token,
 )
+from hidingface.crypto import (
+    post_quantum_native_available,
+    supported_hash_algorithms,
+    supported_signature_algorithms,
+)
 from hidingface.policy import PolicyRulepack, evaluate_manifest
-from hidingface.security import SecurityError, validate_peer_url, validate_sha256
+from hidingface.reputation import (
+    PseudonymLeaderboard,
+    ReputationError,
+    SeederIdentity,
+    create_seeder_mask_proof,
+    decode_seeder_proof_header,
+    encode_seeder_proof_header,
+    verify_seeder_mask_proof,
+)
+from hidingface.security import (
+    SecurityError,
+    validate_digest_hex,
+    validate_peer_url,
+    validate_sha256,
+)
+from hidingface.sentinel import AntiSpySentinel
 from hidingface.store import ModelStore
 from hidingface.types import (
+    PROTOCOL_VERSION,
+    SUPPORTED_SCHEMA_MAJOR,
     ComplianceAttestationToken,
     ComplianceTier,
     ModelManifest,
     TransferAction,
 )
 
-MAX_HTTP_HEADER_BYTES = 16 * 1024
+MAX_HTTP_HEADER_BYTES = 32 * 1024
 MAX_HTTP_BODY_BYTES = 68 * 1024 * 1024
 LAN_DISCOVERY_PORT = 44775
 LAN_DISCOVERY_MAGIC = b"HIDINGFACE_PEX_V1"
@@ -79,6 +103,8 @@ async def _open_connection_with_optional_socks5(
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     """Open TCP/TLS stream directly or via RFC 1928 SOCKS5h (remote DNS, Tor-ready)."""
     ssl_ctx = ssl.create_default_context() if use_tls else None
+    if ssl_ctx is not None:
+        ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     if not proxy_url:
         return await asyncio.wait_for(
             asyncio.open_connection(host, port, ssl=ssl_ctx, server_hostname=host if use_tls else None),
@@ -156,7 +182,7 @@ async def _http_get(
         req_headers = {
             "Host": parsed.netloc,
             "Connection": "close",
-            "User-Agent": "HidingFace-Swarm/0.1",
+            "User-Agent": "HidingFace/1",
         }
         if headers:
             req_headers.update(headers)
@@ -210,6 +236,12 @@ class SwarmNode:
         policy: PolicyRulepack,
         trusted_issuers: TrustedIssuerRegistry | None = None,
         ledger: ReceiptLedger | None = None,
+        revocations: RevocationList | None = None,
+        leaderboard: PseudonymLeaderboard | None = None,
+        sentinel: AntiSpySentinel | None = None,
+        enforce_anti_leech: bool = False,
+        free_bootstrap_chunks: int = 8,
+        min_seeder_trust: int = 5,
         known_peers: list[str] | None = None,
         host: str = "127.0.0.1",
         port: int = 0,
@@ -220,6 +252,16 @@ class SwarmNode:
         self.policy = policy
         self.trusted_issuers = trusted_issuers or TrustedIssuerRegistry()
         self.ledger = ledger or ReceiptLedger(store.state_dir / "receipts.jsonl")
+        self.revocations = (
+            revocations
+            if revocations is not None
+            else RevocationList.load(store.state_dir / "revocations.json")
+        )
+        self.leaderboard = leaderboard or PseudonymLeaderboard(store.state_dir / "leaderboard.json")
+        self.sentinel = sentinel or AntiSpySentinel()
+        self.enforce_anti_leech = enforce_anti_leech
+        self.free_bootstrap_chunks = max(0, int(free_bootstrap_chunks))
+        self.min_seeder_trust = max(0, int(min_seeder_trust))
         self.host = host
         self.port = port
         self._advertise_url = advertise_url
@@ -231,6 +273,8 @@ class SwarmNode:
             "manifests_served": 0,
             "compliance_denials": 0,
             "attested_transfers": 0,
+            "leech_throttles": 0,
+            "spy_blocks": 0,
         }
 
     @property
@@ -315,6 +359,38 @@ class SwarmNode:
                 await self._send_json(writer, 405, "Method Not Allowed", {"error": "METHOD_NOT_ALLOWED"})
                 return
 
+            # Ephemeral RAM-only source bucket for anti-spy & anti-leech (raw IP never persisted)
+            peername = writer.get_extra_info("peername")
+            client_source = str(peername[0]) if isinstance(peername, tuple) and peername else "unknown"
+
+            verified_seeder_mask: str | None = None
+            raw_seeder_hdr = headers.get("x-hidingface-seeder-proof", "").strip()
+            if raw_seeder_hdr:
+                try:
+                    sp = decode_seeder_proof_header(raw_seeder_hdr)
+                    entry = self.leaderboard.get_entry(sp.mask_id)
+                    if entry is not None and entry.trust_score >= self.min_seeder_trust:
+                        verify_seeder_mask_proof(sp, entry.public_key_b64)
+                        verified_seeder_mask = sp.mask_id
+                except ReputationError:
+                    self.sentinel.record_auth_failure(client_source)
+
+            verdict = self.sentinel.inspect_request(
+                client_source=client_source,
+                path=path,
+                pow_solution=headers.get("x-hidingface-pow-solution", "").strip(),
+                is_verified_seeder=(verified_seeder_mask is not None),
+            )
+            if not verdict.allowed:
+                self.stats["spy_blocks"] += 1
+                payload: dict[str, Any] = {"error": verdict.error_code, "detail": verdict.reason}
+                if verdict.pow_challenge:
+                    payload["pow_challenge"] = verdict.pow_challenge
+                    payload["pow_difficulty_bits"] = verdict.pow_difficulty_bits
+                reason_phrase = "Too Many Requests" if verdict.status_code == 429 else "Forbidden"
+                await self._send_json(writer, verdict.status_code, reason_phrase, payload)
+                return
+
             if path == "/v1/health":
                 await self._send_json(
                     writer,
@@ -330,8 +406,38 @@ class SwarmNode:
                 )
                 return
 
+            if path == "/v1/capabilities":
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "protocol_versions": [PROTOCOL_VERSION],
+                        "schema_major": SUPPORTED_SCHEMA_MAJOR,
+                        "hash_algorithms": list(supported_hash_algorithms()),
+                        "signature_algorithms": list(supported_signature_algorithms()),
+                        "post_quantum_native": post_quantum_native_available(),
+                        "policy_id": self.policy.policy_id,
+                        "zero_pii_logging": True,
+                        "revocation_enforced": True,
+                    },
+                )
+                return
+
             if path == "/v1/peers":
                 await self._send_json(writer, 200, "OK", {"peers": sorted(self._known_peers)})
+                return
+
+            if path == "/v1/leaderboard":
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {
+                        "zero_pii": True,
+                        "entries": [e.to_dict() for e in self.leaderboard.ranked(limit=50)],
+                    },
+                )
                 return
 
             if path == "/v1/models":
@@ -357,6 +463,7 @@ class SwarmNode:
                 try:
                     manifest = self.store.get_manifest(ref)
                 except FileNotFoundError:
+                    self.sentinel.record_not_found_probe(client_source)
                     await self._send_json(writer, 404, "Not Found", {"error": "MANIFEST_NOT_FOUND"})
                     return
                 self.stats["manifests_served"] += 1
@@ -370,7 +477,7 @@ class SwarmNode:
                     return
                 merkle_root, chunk_sha = rest[0], rest[1]
                 try:
-                    merkle_root = validate_sha256(merkle_root)
+                    merkle_root = validate_digest_hex(merkle_root)
                     chunk_sha = validate_sha256(chunk_sha)
                 except SecurityError as exc:
                     await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
@@ -378,8 +485,27 @@ class SwarmNode:
 
                 manifest = self._find_manifest_containing_chunk(merkle_root, chunk_sha)
                 if manifest is None:
+                    self.sentinel.record_not_found_probe(client_source)
                     await self._send_json(writer, 404, "Not Found", {"error": "CHUNK_NOT_IN_MANIFEST"})
                     return
+
+                if self.enforce_anti_leech:
+                    if not self.sentinel.check_anti_leech(
+                        client_source=client_source,
+                        free_bootstrap_chunks=self.free_bootstrap_chunks,
+                        is_verified_seeder=(verified_seeder_mask is not None),
+                    ):
+                        self.stats["leech_throttles"] += 1
+                        await self._send_json(
+                            writer,
+                            429,
+                            "Too Many Requests",
+                            {
+                                "error": "LEECH_THROTTLED",
+                                "detail": "Free bootstrap chunk quota reached; seed verified chunks and attach X-HidingFace-Seeder-Proof for priority bandwidth.",
+                            },
+                        )
+                        return
 
                 decision = evaluate_manifest(manifest, self.policy, TransferAction.DOWNLOAD)
                 if not decision.allowed:
@@ -437,9 +563,11 @@ class SwarmNode:
                             required_action=TransferAction.DOWNLOAD,
                             minimum_assurance=decision.minimum_assurance,
                             max_ttl_seconds=self.policy.max_attestation_ttl_seconds,
+                            revocations=self.revocations,
                         )
                     except AttestationError as exc:
                         self.stats["compliance_denials"] += 1
+                        self.sentinel.record_auth_failure(client_source)
                         self.ledger.append(
                             action=TransferAction.DOWNLOAD,
                             model_id=manifest.metadata.model_id,
@@ -473,7 +601,9 @@ class SwarmNode:
                     await self._send_json(writer, 404, "Not Found", {"error": "CHUNK_MISSING"})
                     return
 
-                if self._corrupt_chunk_sha and chunk_sha == self._corrupt_chunk_sha and len(data) > 0:
+                if self._corrupt_chunk_sha and (
+                    self._corrupt_chunk_sha == "*" or chunk_sha == self._corrupt_chunk_sha
+                ) and len(data) > 0:
                     data = bytes([data[0] ^ 0xFF]) + data[1:]
 
                 self.stats["chunks_served"] += 1
@@ -505,11 +635,23 @@ class SwarmClient:
         policy: PolicyRulepack,
         proxy_url: str | None = None,
         concurrency: int = 4,
+        revocations: RevocationList | None = None,
+        seeder_identity: SeederIdentity | None = None,
     ) -> None:
         self.store = store
         self.policy = policy
         self.proxy_url = proxy_url
         self.concurrency = max(1, concurrency)
+        self.revocations = revocations
+        self.seeder_identity = seeder_identity
+
+    async def capabilities(self, peer_url: str) -> dict[str, Any]:
+        status, _, body = await _http_get(
+            peer_url, "/v1/capabilities", proxy_url=self.proxy_url, timeout=10.0
+        )
+        if status != 200:
+            raise SwarmError(f"Peer {peer_url} returned HTTP {status} for /v1/capabilities.")
+        return json.loads(body.decode("utf-8"))
 
     async def discover_peers(self, seed_peers: list[str]) -> list[str]:
         """Expand seed peers via Peer Exchange (/v1/peers) with zero central tracker."""
@@ -547,7 +689,9 @@ class SwarmClient:
                 )
                 if status == 200:
                     manifest = ModelManifest.from_dict(json.loads(body.decode("utf-8")))
-                    ok, errors = self.store.verify_manifest(manifest, check_chunks_present=False)
+                    ok, errors = self.store.verify_manifest(
+                        manifest, check_chunks_present=False, revocations=self.revocations
+                    )
                     if not ok:
                         last_err = f"peer {peer} served invalid manifest: {'; '.join(errors)}"
                         continue
@@ -588,10 +732,16 @@ class SwarmClient:
         req_headers: dict[str, str] = {}
         if attestation is not None:
             req_headers["X-HidingFace-Attestation"] = encode_token_header(attestation)
+        if self.seeder_identity is not None:
+            req_headers["X-HidingFace-Seeder-Proof"] = encode_seeder_proof_header(
+                create_seeder_mask_proof(self.seeder_identity)
+            )
 
         all_chunks = [c for entry in manifest.files for c in entry.chunks]
         missing = [c for c in all_chunks if not self.store.has_chunk(c.sha256)]
         cached_count = len(all_chunks) - len(missing)
+        # Randomize chunk fetch order to reduce sequential traffic-analysis correlation across peers
+        secrets.SystemRandom().shuffle(missing)
 
         quarantined: set[str] = set()
         used_peers: set[str] = set()

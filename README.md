@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://github.com/Students-of-Local/hiding-face/actions/workflows/ci.yml"><img src="https://github.com/Students-of-Local/hiding-face/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111622.svg" alt="MIT License"></a>
+  <a href="#support-hiding-face"><img src="https://img.shields.io/badge/donate-crypto-F08B00.svg" alt="Donate with crypto"></a>
 </p>
 
 Hiding Face is a decentralized, peer-to-peer AI model distribution framework built to comply with the proposed U.S. TRACE Act (H.R. 11301) while keeping real identities off model hubs and P2P peers.
@@ -110,6 +111,17 @@ print(report.output_dir, report.total_chunks)
 - [Security Policy](SECURITY.md): Vulnerability reporting, defense boundaries, and honest threat-model limits.
 
 This repository hosts only MIT-licensed code, policy templates, and original vector art. It stores zero model weights and zero personal data.
+
+## Support Hiding Face
+
+Hiding Face is free, MIT-licensed open-source software with no venture funding or paywalls. If you want to support ongoing development, you can donate via Ethereum or any EVM-compatible network (ETH, USDC, Base, Arbitrum, Optimism, Polygon):
+
+```text
+0x243eeB1ae280044bcAA675185f1907477dfFd6a5
+```
+
+- Verify on [Etherscan](https://etherscan.io/address/0x243eeB1ae280044bcAA675185f1907477dfFd6a5)
+- Print from the CLI anytime with `hidingface donate`
 
 ## License
 

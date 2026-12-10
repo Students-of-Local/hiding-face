@@ -71,6 +71,11 @@ def test_cli_publish_inspect_verify_path_and_attest(tmp_path: Path, capsys: pyte
     att_out = json.loads(capsys.readouterr().out)
     assert att_out["valid"] is True
 
+    rc = cli_main(["donate", "--json"])
+    assert rc == 0
+    don_out = json.loads(capsys.readouterr().out)
+    assert don_out["evm_address"] == "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
+
 
 def test_sdk_publish_and_verify(tmp_path: Path) -> None:
     weight = tmp_path / "sdk.safetensors"

@@ -267,6 +267,27 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
+
+
+def _cmd_donate(args: argparse.Namespace) -> int:
+    info = {
+        "project": "Hiding Face",
+        "evm_address": DONATION_EVM_ADDRESS,
+        "networks": ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon"],
+        "ethereum_uri": f"ethereum:{DONATION_EVM_ADDRESS}",
+        "etherscan_url": f"https://etherscan.io/address/{DONATION_EVM_ADDRESS}",
+    }
+    if args.json:
+        print(json.dumps(info, indent=2))
+    else:
+        print(f"Support Hiding Face (ETH / USDC / EVM): {DONATION_EVM_ADDRESS}")
+        print(f"Networks: {', '.join(info['networks'])}")
+        print(f"Wallet URI: {info['ethereum_uri']}")
+        print(f"Explorer:   {info['etherscan_url']}")
+    return 0
+
+
 def _cmd_ui(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
     server = LocalConsoleServer(store=store, policy_name=args.policy, host=args.host, port=args.port)
@@ -376,6 +397,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--port", type=int, default=8768)
     p_ui.add_argument("--policy", default=DEFAULT_POLICY_NAME)
     p_ui.set_defaults(func=_cmd_ui)
+
+    p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Hiding Face.")
+    p_don.add_argument("--json", action="store_true", help="Output donation details as JSON.")
+    p_don.set_defaults(func=_cmd_donate)
 
     return parser
 

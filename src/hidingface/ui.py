@@ -26,31 +26,28 @@ from hidingface.policy import (
 from hidingface.store import ModelStore
 from hidingface.types import ModelMetadata, TransferAction
 
+DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
+
 INLINE_LOGO_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="38" height="38" '
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="38" height="38" '
     'role="img" aria-label="Hiding Face logo">'
-    '<circle cx="64" cy="64" r="48" fill="#FFD21E" stroke="#EC8A00" stroke-width="8"/>'
-    '<circle cx="31" cy="83" r="6" fill="#FF9E1B"/>'
-    '<circle cx="97" cy="83" r="6" fill="#FF9E1B"/>'
-    '<path fill="#1F2430" d="M41 81C50 86 78 86 87 81C85 98 76 105 64 105C52 105 43 98 41 81Z"/>'
-    '<path fill="#F23B50" d="M54 99C57 93 62 93 64 96C66 93 71 93 74 99C70 103 58 103 54 99Z"/>'
-    '<circle cx="43" cy="50" r="10.5" fill="#FFFFFF" stroke="#1F2430" stroke-width="3.5"/>'
-    '<circle cx="44" cy="50" r="5" fill="#1F2430"/>'
-    '<circle cx="46" cy="48" r="2" fill="#FFFFFF"/>'
-    '<path fill="#FFD21E" stroke="#EC8A00" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" '
-    'd="M16 74C10 69 9 59 13 48L18 35C20 29 28 31 27 37L24 49'
-    'L29 31C31 25 38 27 37 33L31 58'
-    'C33 63 50 63 52 57L55 31C56 25 64 26 63 33L60 61'
-    'C59 75 49 84 34 84C24 84 19 80 16 74Z"/>'
-    '<path fill="none" stroke="#EC8A00" stroke-width="4.5" stroke-linecap="round" d="M23 52L21 63"/>'
-    '<path fill="#FFD21E" stroke="#EC8A00" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" '
-    'd="M67 59L68 32C68 25 76 25 77 32L77 48'
-    'L81 26C83 20 91 22 90 29L87 49'
-    'L95 29C97 23 105 26 102 33L97 52'
-    'L106 38C109 32 116 36 113 43L106 68'
-    'C102 80 91 85 79 83C70 81 66 72 67 59Z"/>'
-    '<path fill="none" stroke="#EC8A00" stroke-width="4.5" stroke-linecap="round" '
-    'd="M77 48L76 62 M87 49L85 63 M97 52L94 64"/>'
+    '<circle cx="128" cy="128" r="98" fill="#FFD21E" stroke="#F08B00" stroke-width="16"/>'
+    '<circle cx="64" cy="178" r="11" fill="#FFA21A"/>'
+    '<circle cx="192" cy="178" r="11" fill="#FFA21A"/>'
+    '<path fill="#252936" d="M88 174C105 184 151 184 168 174C165 203 149 216 128 216C107 216 91 203 88 174Z"/>'
+    '<path fill="#F43F5E" d="M109 205C115 194 123 194 128 200C133 194 141 194 147 205C139 213 117 213 109 205Z"/>'
+    '<circle cx="90" cy="82" r="13" fill="#252936"/>'
+    '<circle cx="94" cy="77" r="4.5" fill="#FFFFFF"/>'
+    '<ellipse cx="70" cy="142" rx="39" ry="33" fill="#F08B00"/>'
+    '<path d="M70 142L40 95 M70 142L57 81 M70 142L107 98" fill="none" stroke="#F08B00" stroke-width="38" stroke-linecap="round"/>'
+    '<ellipse cx="70" cy="142" rx="31" ry="25" fill="#FFD21E"/>'
+    '<path d="M70 142L40 95 M70 142L57 81 M70 142L107 98" fill="none" stroke="#FFD21E" stroke-width="22" stroke-linecap="round"/>'
+    '<path d="M63 125L54 101" fill="none" stroke="#F08B00" stroke-width="7" stroke-linecap="round"/>'
+    '<ellipse cx="186" cy="142" rx="39" ry="33" fill="#F08B00"/>'
+    '<path d="M186 142L162 87 M186 142L186 78 M186 142L209 91" fill="none" stroke="#F08B00" stroke-width="38" stroke-linecap="round"/>'
+    '<ellipse cx="186" cy="142" rx="31" ry="25" fill="#FFD21E"/>'
+    '<path d="M186 142L162 87 M186 142L186 78 M186 142L209 91" fill="none" stroke="#FFD21E" stroke-width="22" stroke-linecap="round"/>'
+    '<path d="M182 124L176 97 M190 124L195 99" fill="none" stroke="#F08B00" stroke-width="7" stroke-linecap="round"/>'
     "</svg>"
 )
 
@@ -304,6 +301,35 @@ def _render_html() -> str:
     margin: 0;
     font-size: 15px;
   }}
+  .donate-row {{
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid #263044;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }}
+  .donate-addr {{
+    color: var(--dark-ink);
+    font-weight: 600;
+    word-break: break-all;
+  }}
+  .btn-dark-outline {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius-sm);
+    border: 1px solid #4A5670;
+    background: transparent;
+    color: var(--dark-ink);
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }}
   .empty {{
     color: var(--muted);
     margin: 0;
@@ -461,6 +487,16 @@ def _render_html() -> str:
           <p>Swap one JSON policy file as Commerce Department rulemaking evolves. Fail-closed verification blocks pickle payloads and poisoned chunks automatically.</p>
         </div>
       </div>
+      <div class="donate-row" aria-label="Support Hiding Face via crypto">
+        <div>
+          <p style="margin: 0 0 4px;">Support open development (ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
+          <span class="donate-addr" id="donate-addr">{DONATION_EVM_ADDRESS}</span>
+        </div>
+        <div class="hero-actions">
+          <button class="btn-dark-outline" id="btn-copy-donate" type="button">Copy address</button>
+          <a class="btn-dark-outline" href="ethereum:{DONATION_EVM_ADDRESS}">Open in wallet</a>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -484,6 +520,17 @@ function activateTab(tabId) {{
 tabs.forEach(btn => btn.addEventListener('click', () => activateTab(btn.id)));
 document.getElementById('btn-open-policy').addEventListener('click', () => activateTab('tab-policy'));
 document.getElementById('btn-refresh').addEventListener('click', loadOverview);
+document.getElementById('btn-copy-donate').addEventListener('click', async () => {{
+  const btn = document.getElementById('btn-copy-donate');
+  const addr = document.getElementById('donate-addr').textContent.trim();
+  try {{
+    await navigator.clipboard.writeText(addr);
+    btn.textContent = 'Copied';
+    setTimeout(() => {{ btn.textContent = 'Copy address'; }}, 2000);
+  }} catch (_err) {{
+    btn.textContent = 'Select address to copy';
+  }}
+}});
 
 function esc(s) {{
   return String(s ?? '').replace(/[&<>"']/g, c => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));

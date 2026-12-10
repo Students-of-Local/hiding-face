@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Programmatic brand generator and verifier for Hiding Face.
+"""Programmatic studio-grade brand generator and verifier for Hiding Face.
 
-Generates deterministic, flat-vector SVG marks and raster assets from one
-integer-grid geometry source of truth, then runs strict XML, byte-budget,
-forbidden-tag, and rendered proof-strip checks.
+Ultra-clean, uncluttered flat-vector parody mark on a 256x256 integer grid:
+sunny yellow face with smooth tangerine contour, wide cheerful smile, and
+two plump, minimal rounded hands raised over the eyes -- left hand cleanly
+parted for one calm peeking eye, right hand snugly closed.
+Pure flat vector SVG primitives only: zero filters, zero gradients, zero <text>.
 """
 
 from __future__ import annotations
 
+import math
 import re
 import subprocess
 from pathlib import Path
@@ -17,12 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAND_DIR = ROOT / "assets" / "brand"
 SCRATCH_DIR = ROOT / ".brand-proof"
 
-# Warm friendly parody palette: sunny yellow + rich tangerine outline + deep charcoal ink + coral tongue
+# Warm friendly emoji-logo palette
 YELLOW = "#FFD21E"
-TANGERINE = "#EC8A00"
-BLUSH = "#FF9E1B"
-INK = "#1F2430"
-TONGUE = "#F23B50"
+TANGERINE = "#F08B00"
+BLUSH = "#FFA21A"
+INK = "#252936"
+TONGUE = "#F43F5E"
 PAPER = "#FFFFFF"
 DARK_BG = "#0E1116"
 SLATE_MUTED = "#A7B2C4"
@@ -42,102 +45,129 @@ FORBIDDEN_PATTERNS = [
 ]
 
 
-def build_primary_svg() -> str:
-    """Primary illustrated flat-vector parody mark on a 128x128 integer grid.
+def _seg(px: float, py: float, deg: float, r0: float, r1: float) -> str:
+    rad = math.radians(deg)
+    x1 = round(px + math.sin(rad) * r0)
+    y1 = round(py - math.cos(rad) * r0)
+    x2 = round(px + math.sin(rad) * r1)
+    y2 = round(py - math.cos(rad) * r1)
+    return f"M{x1} {y1}L{x2} {y2}"
 
-    Clean-room legal parody inspired by the warm yellow emoji-face style:
-    a sunny yellow round face with a rich tangerine outline, rosy cheeks,
-    a wide happy cheeky smile, and two plump fanned tangerine-outlined hands
-    raised across the eyes -- with the left hand's fingers parted so one
-    playful eye peeks right through while the right hand hides the other eye.
-    Pure flat vector paths/primitives, zero gradients/filters/text.
-    """
+
+def _plump_hand(
+    px: float,
+    py: float,
+    fingers: list[tuple[float, float]],
+    palm_rx: int,
+    palm_ry: int,
+    finger_w: int,
+    outline_w: int,
+    creases: list[tuple[float, float, float]],
+) -> str:
+    """Build one smooth, plush, zero-clutter mitten hand with zero waist pinch."""
+    d = " ".join(_seg(px, py, deg, 0, length) for deg, length in fingers)
+    parts = [
+        # Outer tangerine silhouette
+        f'<ellipse cx="{round(px)}" cy="{round(py)}" rx="{palm_rx + outline_w}" ry="{palm_ry + outline_w}" fill="{TANGERINE}"/>',
+        f'<path d="{d}" fill="none" stroke="{TANGERINE}" stroke-width="{finger_w + 2 * outline_w}" stroke-linecap="round"/>',
+        # Plush sunny yellow interior
+        f'<ellipse cx="{round(px)}" cy="{round(py)}" rx="{palm_rx}" ry="{palm_ry}" fill="{YELLOW}"/>',
+        f'<path d="{d}" fill="none" stroke="{YELLOW}" stroke-width="{finger_w}" stroke-linecap="round"/>',
+    ]
+    if creases:
+        cd = " ".join(_seg(px, py, deg, r0, r1) for deg, r0, r1 in creases)
+        parts.append(f'<path d="{cd}" fill="none" stroke="{TANGERINE}" stroke-width="7" stroke-linecap="round"/>')
+    return "".join(parts)
+
+
+def build_primary_svg() -> str:
+    """Clean, uncluttered studio mark on a 256x256 integer grid."""
+    # Left hand (viewer's left): 3 plump fingers with a clean open V-window framing the peeking eye at (89, 78)
+    left_hand = _plump_hand(
+        px=70,
+        py=142,
+        fingers=[(-32.0, 56.0), (-12.0, 62.0), (40.0, 58.0)],
+        palm_rx=31,
+        palm_ry=25,
+        finger_w=22,
+        outline_w=8,
+        creases=[(-22.0, 18.0, 44.0)],
+    )
+    # Right hand (viewer's right): 3 plump fingers snugly covering the right eye
+    right_hand = _plump_hand(
+        px=186,
+        py=142,
+        fingers=[(-24.0, 60.0), (0.0, 64.0), (24.0, 56.0)],
+        palm_rx=31,
+        palm_ry=25,
+        finger_w=22,
+        outline_w=8,
+        creases=[(-12.0, 18.0, 46.0), (12.0, 18.0, 44.0)],
+    )
+
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" '
-        'width="128" height="128" role="img" '
-        'aria-label="Hiding Face logo: smiling yellow face hiding behind two raised hands with one eye peeking through parted fingers">'
-        # Round sunny yellow face with smooth tangerine contour
-        f'<circle cx="64" cy="64" r="48" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="8"/>'
-        # Soft rosy blush cheeks peeking out below the hands
-        f'<circle cx="31" cy="83" r="6" fill="{BLUSH}"/>'
-        f'<circle cx="97" cy="83" r="6" fill="{BLUSH}"/>'
-        # Wide happy cheeky smile sitting cleanly below both palms
-        f'<path fill="{INK}" d="M41 81C50 86 78 86 87 81C85 98 76 105 64 105C52 105 43 98 41 81Z"/>'
-        f'<path fill="{TONGUE}" d="M54 99C57 93 62 93 64 96C66 93 71 93 74 99C70 103 58 103 54 99Z"/>'
-        # Playful peeking eye centered cleanly inside the parted-finger window
-        f'<circle cx="43" cy="50" r="10.5" fill="{PAPER}" stroke="{INK}" stroke-width="3.5"/>'
-        f'<circle cx="44" cy="50" r="5" fill="{INK}"/>'
-        f'<circle cx="46" cy="48" r="2" fill="{PAPER}"/>'
-        # Left hand (viewer's left): plump fanned hand raised over left eye with clean V-window around (43,50)
-        f'<path fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" '
-        'd="M16 74C10 69 9 59 13 48L18 35C20 29 28 31 27 37L24 49'
-        'L29 31C31 25 38 27 37 33L31 58'
-        'C33 63 50 63 52 57L55 31C56 25 64 26 63 33L60 61'
-        'C59 75 49 84 34 84C24 84 19 80 16 74Z"/>'
-        # Soft rounded finger crease on left outer fingers
-        f'<path fill="none" stroke="{TANGERINE}" stroke-width="4.5" stroke-linecap="round" d="M23 52L21 63"/>'
-        # Right hand (viewer's right): plump fanned 4-finger hand snugly covering right eye
-        f'<path fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" '
-        'd="M67 59L68 32C68 25 76 25 77 32L77 48'
-        'L81 26C83 20 91 22 90 29L87 49'
-        'L95 29C97 23 105 26 102 33L97 52'
-        'L106 38C109 32 116 36 113 43L106 68'
-        'C102 80 91 85 79 83C70 81 66 72 67 59Z"/>'
-        # Soft rounded finger creases on right hand matching the friendly hand style
-        f'<path fill="none" stroke="{TANGERINE}" stroke-width="4.5" stroke-linecap="round" '
-        'd="M77 48L76 62 M87 49L85 63 M97 52L94 64"/>'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
+        'width="256" height="256" role="img" '
+        'aria-label="Hiding Face logo: smiling yellow face hiding behind two plump hands with one peeking eye">'
+        # Clean sunny yellow face with rich tangerine contour
+        f'<circle cx="128" cy="128" r="98" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="16"/>'
+        # Soft rosy blush dots cleanly below palms
+        f'<circle cx="64" cy="178" r="11" fill="{BLUSH}"/>'
+        f'<circle cx="192" cy="178" r="11" fill="{BLUSH}"/>'
+        # Wide cheerful smile + coral tongue with generous breathing room below hands
+        f'<path fill="{INK}" d="M88 174C105 184 151 184 168 174C165 203 149 216 128 216C107 216 91 203 88 174Z"/>'
+        f'<path fill="{TONGUE}" d="M109 205C115 194 123 194 128 200C133 194 141 194 147 205C139 213 117 213 109 205Z"/>'
+        # Adorable peeking eye centered cleanly inside the open V-window of the left hand
+        f'<circle cx="90" cy="82" r="13" fill="{INK}"/>'
+        f'<circle cx="94" cy="77" r="4.5" fill="{PAPER}"/>'
+        # Two plump, uncluttered raised hands
+        f"{left_hand}"
+        f"{right_hand}"
         "</svg>"
     )
 
 
 def build_mono_svg() -> str:
-    """Single-ink currentColor mark preserving the peeking-eye + raised-hands silhouette."""
+    """Single-ink currentColor mark with clean negative-space separation."""
+    left_d = " ".join(_seg(70, 142, deg, 0, length) for deg, length in [(-32.0, 56.0), (-12.0, 62.0), (40.0, 58.0)])
+    right_d = " ".join(_seg(186, 142, deg, 0, length) for deg, length in [(-24.0, 60.0), (0.0, 64.0), (24.0, 56.0)])
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" '
-        'width="128" height="128" role="img" '
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
+        'width="256" height="256" role="img" '
         'aria-label="Hiding Face monochrome mark">'
-        # Open top and bottom head arcs
-        '<path fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" '
-        'd="M32 25A48 48 0 0 1 96 25"/>'
-        '<path fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" '
-        'd="M38 106A48 48 0 0 0 90 106"/>'
-        # Wide smile cleanly below hands
-        '<path fill="currentColor" d="M43 84C51 89 77 89 85 84C83 97 75 103 64 103C53 103 45 97 43 84Z"/>'
-        # Peeking eye dot inside parted left hand
-        '<circle cx="43" cy="50" r="7.5" fill="currentColor"/>'
-        # Left hand silhouette (parted around eye)
-        '<path fill="currentColor" '
-        'd="M12 72C7 66 7 56 11 45L17 33C19 27 28 29 27 36L24 49L29 30C31 24 39 26 38 33L32 58'
-        'C34 63 50 63 52 57L55 30C56 24 64 25 63 32L60 62C59 75 49 84 34 84C23 84 16 79 12 72Z"/>'
-        # Right hand silhouette (covering right eye)
-        '<path fill="currentColor" '
-        'd="M67 60L68 31C68 24 76 24 77 31L77 47L81 25C83 19 91 21 90 28L87 48'
-        'L95 28C97 22 106 25 103 32L97 52L106 38C109 32 117 36 114 43L106 69'
-        'C102 80 91 85 79 83C70 81 66 72 67 60Z"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" '
+        'd="M64 52A98 98 0 0 1 192 52"/>'
+        '<path fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" '
+        'd="M72 208A98 98 0 0 0 184 208"/>'
+        '<path fill="currentColor" d="M90 176C106 185 150 185 166 176C163 201 148 213 128 213C108 213 93 201 90 176Z"/>'
+        '<circle cx="90" cy="82" r="12" fill="currentColor"/>'
+        '<ellipse cx="70" cy="142" rx="31" ry="25" fill="currentColor"/>'
+        f'<path d="{left_d}" fill="none" stroke="currentColor" stroke-width="23" stroke-linecap="round"/>'
+        '<ellipse cx="186" cy="142" rx="31" ry="25" fill="currentColor"/>'
+        f'<path d="{right_d}" fill="none" stroke="currentColor" stroke-width="23" stroke-linecap="round"/>'
         "</svg>"
     )
 
 
 def build_favicon_svg() -> str:
-    """Optically simplified 64x64 mark tuned for crisp 16px and 32px browser tabs."""
+    """Optically simplified 64x64 mark (< 1 KB) tuned for 16px and 32px tabs."""
+    fingers = " ".join(
+        [_seg(17, 36, deg, 0, l) for deg, l in [(-24.0, 15.0), (38.0, 14.0)]]
+        + [_seg(47, 36, deg, 0, l) for deg, l in [(-20.0, 15.0), (2.0, 16.0), (24.0, 14.0)]]
+    )
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
-        'width="64" height="64" role="img" '
-        'aria-label="Hiding Face icon">'
-        f'<circle cx="32" cy="32" r="28" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="5"/>'
-        # Bold peeking eye on left
-        f'<circle cx="22" cy="25" r="6" fill="{PAPER}" stroke="{INK}" stroke-width="2.5"/>'
-        f'<circle cx="22.5" cy="25" r="3" fill="{INK}"/>'
-        # Wide bold smile cleanly below hands
-        f'<path fill="{INK}" d="M20 42C26 45 38 45 44 42C43 51 38 55 32 55C26 55 21 51 20 42Z"/>'
-        # Simplified chunky left hand parted around eye
-        f'<path fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="3.5" stroke-linejoin="round" '
-        'd="M7 36L10 18C11 14 16 15 16 20L15 29C17 32 25 32 26 29L28 16C29 12 33 13 33 18L30 33'
-        'C30 39 24 43 16 42C10 42 7 39 7 36Z"/>'
-        # Simplified chunky right hand covering right eye
-        f'<path fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="3.5" stroke-linejoin="round" '
-        'd="M34 31L35 16C36 12 41 12 41 17L42 24L45 14C46 10 51 12 50 16L48 26'
-        'L53 19C55 16 59 18 57 22L53 36C51 41 45 44 39 42C35 41 33 37 34 31Z"/>'
+        'width="64" height="64" role="img" aria-label="Hiding Face icon">'
+        f'<circle cx="32" cy="32" r="27" fill="{YELLOW}" stroke="{TANGERINE}" stroke-width="5"/>'
+        f'<path fill="{INK}" d="M22 44C27 47 37 47 42 44C41 52 37 55 32 55C27 55 23 52 22 44Z"/>'
+        f'<circle cx="22.5" cy="20" r="4" fill="{INK}"/>'
+        f'<circle cx="23.8" cy="18.7" r="1.4" fill="{PAPER}"/>'
+        f'<circle cx="17" cy="36" r="8.5" fill="{TANGERINE}"/>'
+        f'<circle cx="47" cy="36" r="8.5" fill="{TANGERINE}"/>'
+        f'<path d="{fingers}" fill="none" stroke="{TANGERINE}" stroke-width="9.5" stroke-linecap="round"/>'
+        f'<circle cx="17" cy="36" r="6" fill="{YELLOW}"/>'
+        f'<circle cx="47" cy="36" r="6" fill="{YELLOW}"/>'
+        f'<path d="{fingers}" fill="none" stroke="{YELLOW}" stroke-width="5.5" stroke-linecap="round"/>'
         "</svg>"
     )
 
@@ -203,8 +233,8 @@ def load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont | ImageFont.Image
 
 def build_apple_touch_icon(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     canvas = Image.new("RGBA", (180, 180), DARK_BG)
-    mark = render_svg_png(primary_svg, tmp_dir / "apple-mark.png", 148)
-    canvas.alpha_composite(mark, (16, 16))
+    mark = render_svg_png(primary_svg, tmp_dir / "apple-mark.png", 152)
+    canvas.alpha_composite(mark, (14, 14))
     canvas.convert("RGB").save(out_path, format="PNG", optimize=True)
 
 
@@ -214,16 +244,12 @@ def build_og_image(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     img = Image.new("RGBA", (w, h), DARK_BG)
     draw = ImageDraw.Draw(img)
 
-    # Bold sunny-yellow vertical accent bar on left edge (zero gradients)
     draw.rectangle([0, 0, 16, h], fill=YELLOW)
-
-    # Structural divider at bottom safe margin
     draw.rectangle([80, 520, 1120, 522], fill="#242C3D")
 
-    # Crisp vector brand mark on right inside clean framed badge
-    mark_size = 276
+    mark_size = 284
     mark = render_svg_png(primary_svg, tmp_dir / "og-mark.png", mark_size)
-    tile_x, tile_y = 834, 146
+    tile_x, tile_y = 828, 142
     draw.rounded_rectangle(
         [tile_x - 24, tile_y - 24, tile_x + mark_size + 24, tile_y + mark_size + 24],
         radius=28,
@@ -258,7 +284,6 @@ def build_og_image(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
 
 
 def build_proof_strip(primary_svg: Path, mono_svg: Path, favicon_svg: Path, out_path: Path, tmp_dir: Path) -> None:
-    """Render 16, 32, 48, 64, 180px across light (#FFFFFF) and dark (#0E1116) grounds."""
     sizes = [16, 32, 48, 64, 180]
     row_h = 220
     width = 1120
@@ -318,6 +343,7 @@ def main() -> int:
     build_apple_touch_icon(primary_path, apple_path, SCRATCH_DIR)
     build_og_image(primary_path, og_path, SCRATCH_DIR)
     build_proof_strip(primary_path, mono_path, favicon_path, proof_path, SCRATCH_DIR)
+    render_svg_png(primary_path, SCRATCH_DIR / "closeup-512.png", 512)
 
     print(
         f"OK brand assets generated:\n"

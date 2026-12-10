@@ -24,15 +24,17 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
+_MLDSA65PrivateKey: Any = None
+_MLDSA65PublicKey: Any = None
 try:
     from cryptography.hazmat.primitives.asymmetric.mldsa import (
-        MLDSA65PrivateKey as _MLDSA65PrivateKey,
-        MLDSA65PublicKey as _MLDSA65PublicKey,
+        MLDSA65PrivateKey as _mldsa_priv,
+        MLDSA65PublicKey as _mldsa_pub,
     )
+    _MLDSA65PrivateKey = _mldsa_priv
+    _MLDSA65PublicKey = _mldsa_pub
     _HAS_MLDSA65 = True
 except Exception:  # pragma: no cover - fallback on OpenSSL < 3.5
-    _MLDSA65PrivateKey = None  # type: ignore[assignment]
-    _MLDSA65PublicKey = None  # type: ignore[assignment]
     _HAS_MLDSA65 = False
 
 DEFAULT_HASH_ALG = "sha256"

@@ -144,6 +144,10 @@ hidf ci mesh-verify --repo . --peer http://127.0.0.1:7766 --iterations 10
 # Clone or sync the entire codebase directly from P2P peers (zero GitHub, optional Tor SOCKS5h)
 hidf vcs sync --peer http://127.0.0.1:7744 --proxy socks5h://127.0.0.1:9050
 
+# Discover peers by role (models, ci_verify, vcs, swarm_relay, inference) via multi-hop signed gossip
+hidf gossip sync --peer http://127.0.0.1:7744 --max-hops 2
+hidf gossip discover --service ci_verify
+
 # Control your device as an opportunistic cluster (pause seeding/inference/training anytime or schedule off-peak hours)
 hidf schedule set --seeding on --inference on --train on --hours 22-7 --ac-only on --gpu-percent 40
 hidf schedule pause

@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
+#![deny(clippy::all)]
 
 //! Memory-safe Rust core for Hiding Face Protocol v1.
 //!
-//! Enforces compile-time memory safety (`#![forbid(unsafe_code)]`), fail-closed
+//! Enforces compile-time memory safety (`#![forbid(unsafe_code)]`, `#![deny(clippy::all)]`), fail-closed
 //! compliance policy evaluation and lattice composition, zero-PII attestation
 //! verification, crypto-agile hashing (SHA-256 through SHA3-512 / BLAKE2b),
 //! classical Ed25519 + native NIST FIPS 204 ML-DSA-65 + hybrid post-quantum

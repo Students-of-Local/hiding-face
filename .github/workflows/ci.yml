@@ -25,6 +25,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install package and test dependencies with uv
         run: uv pip install --system -e ".[dev]"
+      - name: Run strict static type checking (mypy)
+        run: mypy src/hidingface
       - name: Run full Python test suite (including PQC, VCS, ARSI, and Ultrafast CI)
         run: pytest -q
       - name: Run runnable examples and CLI smoke checks
@@ -46,11 +48,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> target
-      - name: Run Rust core & Python-to-Rust PQC + VCS quorum conformance tests
-        run: cargo test --manifest-path rust/Cargo.toml -- --nocapture
+      - name: Run Rust clippy (-D warnings) & Python-to-Rust PQC + VCS quorum conformance tests
+        run: |
+          cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path rust/Cargo.toml -- --nocapture
       - name: Build static release hidf binary and smoke test
         run: |
           cargo build --release --manifest-path rust/Cargo.toml
           ./rust/target/release/hidf capabilities
+          ./rust/target/release/hidf hash-tree .
           ./rust/target/release/hidf policy-compose policy/trace-act-hr11301.json policy/eu-ai-act-gpai.json > /dev/null
           ./rust/target/release/hidf donate > /dev/null

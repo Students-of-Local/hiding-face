@@ -43,6 +43,11 @@ from hidingface.e2ee import (
     decrypt_file_from_peer,
     encrypt_file_for_peer,
 )
+from hidingface.gossip import (
+    PeerGossipTable,
+    gossip_sync_round,
+    sign_peer_announcement,
+)
 from hidingface.inference import (
     EchoTestBackend,
     InferenceClient,
@@ -61,6 +66,7 @@ from hidingface.payments import (
     CryptoPaymentProof,
     EvmJsonRpcVerifier,
     InferenceInvoice,
+    PaymentVerifier,
     PricingSchedule,
     SignedVoucherVerifier,
     create_onchain_tx_proof,
@@ -419,7 +425,7 @@ def _cmd_provide(args: argparse.Namespace) -> int:
     )
 
     pricing: PricingSchedule | None = None
-    verifier = None
+    verifier: PaymentVerifier | None = None
     if args.price_per_1k > 0 or args.min_price > 0:
         if not args.payout_address:
             raise ValueError("Paid inference requires --payout-address (0x... EVM address).")
@@ -511,10 +517,10 @@ def _cmd_infer(args: argparse.Namespace) -> int:
         print(json.dumps(resp.to_dict(), indent=2))
         return 0
     except PaymentRequiredError as exc:
-        out = {"error": "PAYMENT_REQUIRED", "message": str(exc)}
+        out_err: dict[str, object] = {"error": "PAYMENT_REQUIRED", "message": str(exc)}
         if exc.invoice is not None:
-            out["invoice"] = exc.invoice.to_dict()
-        print(json.dumps(out, indent=2))
+            out_err["invoice"] = exc.invoice.to_dict()
+        print(json.dumps(out_err, indent=2))
         return 2
 
 
@@ -1087,6 +1093,45 @@ def _cmd_hooks(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_gossip(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    table = PeerGossipTable(store.state_dir / "gossip_peers.json")
+    if args.gossip_cmd == "discover":
+        peers = table.discover(service=args.service or None)
+        print(json.dumps({"service_filter": args.service or "all", "peers": [p.to_dict() for p in peers]}, indent=2))
+        return 0
+    if args.gossip_cmd == "announce":
+        kp = _load_or_create_keypair(store.state_dir / "gossip_node_key.json", sig_alg=args.sig_alg)
+        kem_path = store.state_dir / "kem_keypair.json"
+        kem_kp = HybridKemKeyPair.load(kem_path) if kem_path.is_file() else HybridKemKeyPair.generate()
+        if not kem_path.is_file():
+            kem_kp.save(kem_path)
+        ann = sign_peer_announcement(
+            endpoint_url=args.endpoint,
+            services=tuple(args.service),
+            keypair=kp,
+            seq=args.seq,
+            ttl_seconds=args.ttl,
+            kem_public_key_b64=kem_kp.public_key_b64,
+            kem_alg=kem_kp.kem_alg,
+        )
+        table.merge([ann])
+        print(json.dumps(ann.to_dict(), indent=2))
+        return 0
+    if args.gossip_cmd == "sync":
+        res = asyncio.run(
+            gossip_sync_round(
+                table=table,
+                seed_urls=args.peer,
+                max_hops=args.max_hops,
+                proxy_url=args.proxy,
+            )
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+    return 1
+
+
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
         "project": "Hiding Face",
@@ -1491,6 +1536,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_hki.add_argument("--repo", default=".")
     p_hki.add_argument("--iterations", type=int, default=8)
     p_hk.set_defaults(func=_cmd_hooks)
+
+    p_gsp = sub.add_parser("gossip", help="Decentralized signed peer & service discovery mesh (zero central directory).")
+    gsp_sub = p_gsp.add_subparsers(dest="gossip_cmd", required=True)
+    p_gd = gsp_sub.add_parser("discover", help="List live cryptographically verified peers (optionally filtered by service role).")
+    p_gd.add_argument("--service", default="", choices=["", "models", "ci_verify", "vcs", "swarm_relay", "inference"])
+    p_ga = gsp_sub.add_parser("announce", help="Sign and publish a local peer capability announcement.")
+    p_ga.add_argument("--endpoint", required=True)
+    p_ga.add_argument("--service", action="append", default=["models", "vcs", "swarm_relay"])
+    p_ga.add_argument("--seq", type=int, default=1)
+    p_ga.add_argument("--ttl", type=int, default=3600)
+    p_ga.add_argument("--sig-alg", default=DEFAULT_SIG_ALG, choices=list(supported_signature_algorithms()))
+    p_gs = gsp_sub.add_parser("sync", help="Run multi-hop P2P gossip sync from 1+ bootstrap peers (supports Tor SOCKS5h).")
+    p_gs.add_argument("--peer", action="append", required=True)
+    p_gs.add_argument("--max-hops", type=int, default=2)
+    p_gs.add_argument("--proxy", default=None)
+    p_gsp.set_defaults(func=_cmd_gossip)
 
     p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Hiding Face.")
     p_don.add_argument("--json", action="store_true", help="Output donation details as JSON.")

@@ -130,6 +130,15 @@ from hidingface.e2ee import (
     seal_json,
     supported_kem_algorithms,
 )
+from hidingface.gossip import (
+    ALLOWED_GOSSIP_SERVICES,
+    GossipError,
+    PeerGossipTable,
+    SignedPeerAnnouncement,
+    gossip_sync_round,
+    sign_peer_announcement,
+    verify_peer_announcement,
+)
 from hidingface.inference import (
     EchoTestBackend,
     InferenceBackend,
@@ -229,10 +238,17 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.9.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "__version__",
+    "ALLOWED_GOSSIP_SERVICES",
+    "GossipError",
+    "PeerGossipTable",
+    "SignedPeerAnnouncement",
+    "gossip_sync_round",
+    "sign_peer_announcement",
+    "verify_peer_announcement",
     "ArsiExperimentLedger",
     "ArsiObjection",
     "ArsiObjectionRegistry",

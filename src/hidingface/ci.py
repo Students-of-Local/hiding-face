@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -190,16 +191,61 @@ class UltrafastCIRunner:
             self._write_cache(cache_key, {"passed": True, "tests_count": count, "summary": last_line})
         return CICheckResult("python_tests", passed, (time.perf_counter() - t0) * 1000, False, last_line), count
 
+    def _run_typecheck(self, tree_root: str, python_exe: str) -> CICheckResult:
+        t0 = time.perf_counter()
+        pkg_dir = self.repo_root / "src" / "hidingface"
+        if not pkg_dir.is_dir():
+            return CICheckResult("typecheck", True, (time.perf_counter() - t0) * 1000, False, "Skipped (no src/hidingface).")
+        cache_key = sha256_hex(f"mypy:v1:{tree_root}:{sys.version_info[:2]}".encode("utf-8"))
+        cached = self._read_cache(cache_key)
+        if cached and cached.get("passed"):
+            return CICheckResult("typecheck", True, (time.perf_counter() - t0) * 1000, True, str(cached["summary"]))
+        check_mod = subprocess.run(
+            [python_exe, "-c", "import mypy"],
+            cwd=str(self.repo_root),
+            capture_output=True,
+            text=True,
+        )
+        if check_mod.returncode != 0:
+            return CICheckResult("typecheck", True, (time.perf_counter() - t0) * 1000, False, "Skipped (mypy not installed).")
+        proc = subprocess.run(
+            [python_exe, "-m", "mypy", str(pkg_dir)],
+            cwd=str(self.repo_root),
+            capture_output=True,
+            text=True,
+        )
+        passed = proc.returncode == 0
+        out = (proc.stdout + "\n" + proc.stderr).strip()
+        summary = out.splitlines()[-1] if out else ("Strict mypy passed." if passed else "mypy failed")
+        if passed:
+            self._write_cache(cache_key, {"passed": True, "summary": summary})
+        return CICheckResult("typecheck", passed, (time.perf_counter() - t0) * 1000, False, summary)
+
     def _run_rust_tests(self, tree_root: str) -> CICheckResult:
         t0 = time.perf_counter()
         cargo_toml = self.repo_root / "rust" / "Cargo.toml"
         if not cargo_toml.is_file() or shutil.which("cargo") is None:
             return CICheckResult("rust_conformance", True, (time.perf_counter() - t0) * 1000, False, "Skipped (no rust/ or cargo).")
 
-        cache_key = sha256_hex(f"rust:{tree_root}".encode("utf-8"))
+        cache_key = sha256_hex(f"rust:clippy:v1:{tree_root}".encode("utf-8"))
         cached = self._read_cache(cache_key)
         if cached and cached.get("passed"):
             return CICheckResult("rust_conformance", True, (time.perf_counter() - t0) * 1000, True, str(cached["summary"]))
+
+        clippy = subprocess.run(
+            ["cargo", "clippy", "--manifest-path", str(cargo_toml), "--all-targets", "--", "-D", "warnings"],
+            cwd=str(self.repo_root),
+            capture_output=True,
+            text=True,
+        )
+        if clippy.returncode != 0:
+            return CICheckResult(
+                "rust_conformance",
+                False,
+                (time.perf_counter() - t0) * 1000,
+                False,
+                "cargo clippy failed: " + (clippy.stderr or clippy.stdout)[-240:],
+            )
 
         proc = subprocess.run(
             ["cargo", "test", "--manifest-path", str(cargo_toml)],
@@ -208,7 +254,7 @@ class UltrafastCIRunner:
             text=True,
         )
         passed = proc.returncode == 0
-        summary = "Rust core & cross-language PQC conformance passed." if passed else (proc.stderr or proc.stdout)[-240:]
+        summary = "Rust clippy (-D warnings) & PQC conformance passed." if passed else (proc.stderr or proc.stdout)[-240:]
         if passed:
             self._write_cache(cache_key, {"passed": True, "summary": summary})
         return CICheckResult("rust_conformance", passed, (time.perf_counter() - t0) * 1000, False, summary)
@@ -223,24 +269,48 @@ class UltrafastCIRunner:
         )
         return CICheckResult("amorphous_fuzz", res.passed, (time.perf_counter() - t0) * 1000, False, summary)
 
-    def _run_malware_gate_cached(self, tree_root: str, non_test_files: dict[str, bytes]) -> CICheckResult:
+    def _fast_tree_root(self) -> tuple[str, dict[str, bytes] | None]:
+        """Use native compiled Rust `hidf hash-tree` (3 ms) when available; fall back to Python."""
+        rust_bin = self.repo_root / "rust" / "target" / "release" / "hidf"
+        if rust_bin.is_file():
+            try:
+                proc = subprocess.run(
+                    [str(rust_bin), "hash-tree", str(self.repo_root)],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                )
+                if proc.returncode == 0:
+                    data = json.loads(proc.stdout)
+                    root = str(data.get("tree_root", "")).strip().lower()
+                    if len(root) in (64, 128):
+                        return root, None
+            except Exception:
+                pass
+        files = collect_repo_source_files(self.repo_root)
+        return compute_tree_root(files), files
+
+    def _run_malware_gate_cached(self, tree_root: str, files_loader: Any) -> CICheckResult:
         t0 = time.perf_counter()
         cache_key = sha256_hex(f"malware_gate:v1:{tree_root}".encode("utf-8"))
         cached = self._read_cache(cache_key)
         if cached and cached.get("passed"):
             return CICheckResult("malware_gate", True, (time.perf_counter() - t0) * 1000, True, str(cached["summary"]))
+        files = files_loader()
+        non_test_files = {k: v for k, v in files.items() if not k.startswith("tests/")}
         mal_ok, mal_findings = scan_source_tree_for_malware(non_test_files)
         summary = "Source tree malware gate passed." if mal_ok else "; ".join(mal_findings[:3])
         if mal_ok:
             self._write_cache(cache_key, {"passed": True, "summary": summary})
         return CICheckResult("malware_gate", mal_ok, (time.perf_counter() - t0) * 1000, False, summary)
 
-    def _run_non_vacuous_cached(self, tree_root: str, files: dict[str, bytes]) -> CICheckResult:
+    def _run_non_vacuous_cached(self, tree_root: str, files_loader: Any) -> CICheckResult:
         t0 = time.perf_counter()
         cache_key = sha256_hex(f"non_vacuous:v1:{tree_root}".encode("utf-8"))
         cached = self._read_cache(cache_key)
         if cached and cached.get("passed"):
             return CICheckResult("non_vacuous_tests", True, (time.perf_counter() - t0) * 1000, True, str(cached["summary"]))
+        files = files_loader()
         nv_ok, real_asserts, nv_findings = audit_test_tree_non_vacuous(files)
         summary = (
             f"Verified {real_asserts} non-vacuous assertions across test suite."
@@ -264,14 +334,21 @@ class UltrafastCIRunner:
     ) -> UltrafastCIRunReport:
         """Execute fail-fast parallel Stage 0 gates + parallel Stage 1 CI DAG."""
         start_all = time.perf_counter()
-        files = collect_repo_source_files(self.repo_root)
-        tree_root = compute_tree_root(files)
+        tree_root, preloaded_files = self._fast_tree_root()
+        cached_files: dict[str, bytes] | None = preloaded_files
+        files_lock = threading.Lock()
+
+        def _load_files() -> dict[str, bytes]:
+            nonlocal cached_files
+            with files_lock:
+                if cached_files is None:
+                    cached_files = collect_repo_source_files(self.repo_root)
+                return cached_files
 
         # Stage 0: Parallel unbypassable malware gate + non-vacuous test AST audit (fail-fast)
-        non_test_files = {k: v for k, v in files.items() if not k.startswith("tests/")}
         with ThreadPoolExecutor(max_workers=2) as stage0_pool:
-            fut_mal = stage0_pool.submit(self._run_malware_gate_cached, tree_root, non_test_files)
-            fut_nv = stage0_pool.submit(self._run_non_vacuous_cached, tree_root, files)
+            fut_mal = stage0_pool.submit(self._run_malware_gate_cached, tree_root, _load_files)
+            fut_nv = stage0_pool.submit(self._run_non_vacuous_cached, tree_root, _load_files)
             mal_check = fut_mal.result()
             nv_check = fut_nv.result()
 
@@ -292,14 +369,17 @@ class UltrafastCIRunner:
         checks: list[CICheckResult] = [mal_check, nv_check]
         tests_count = 0
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             fut_hyg = pool.submit(self._run_hygiene_check, tree_root)
             fut_amo = pool.submit(self._run_amorphous, amorphous_iterations)
+            fut_typ = pool.submit(self._run_typecheck, tree_root, py_bin) if include_python_tests else None
             fut_py = pool.submit(self._run_python_tests, tree_root, py_bin) if include_python_tests else None
             fut_rs = pool.submit(self._run_rust_tests, tree_root) if include_rust_tests else None
 
             checks.append(fut_hyg.result())
             checks.append(fut_amo.result())
+            if fut_typ is not None:
+                checks.append(fut_typ.result())
             if fut_py is not None:
                 py_res, tests_count = fut_py.result()
                 checks.append(py_res)

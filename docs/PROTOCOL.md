@@ -95,6 +95,8 @@ attestation and payment headers cleanly.
 | `GET` | `/v1/vcs/blobs/{digest}` | `200` raw content-addressed source blob bytes |
 | `POST` | `/v1/swarms/relay` | `200` zero-knowledge blind relay accepting ciphertext-only `EncryptedSwarmMessage` envelopes |
 | `GET` | `/v1/swarms/relay/{swarm_id}` | `200` ciphertext-only relayed messages for `swarm_id` (relay holds zero group keys) |
+| `GET` | `/v1/gossip/peers` | `200` live cryptographically signed `SignedPeerAnnouncement` records |
+| `POST` | `/v1/gossip/peers` | `200` verify and merge signed peer announcements (rejects forged, expired, or stale-`seq` records) |
 
 ## 5. P2P Inference Endpoints (`InferenceNode`)
 

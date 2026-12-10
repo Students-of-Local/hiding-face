@@ -234,10 +234,10 @@ class AmorphousSecurityGate:
         # Bit-flip tampering on classical or PQ hybrid signature must fail
         alg = HYBRID_PQ_SIG_ALG if (post_quantum_native_available() and idx % 3 == 0) else "ed25519"
         kp = KeyPair.generate(sig_alg=alg)
-        payload = {"msg": f"fuzz-{idx}", "n": self.rng.randint(1, 10**6)}
+        n_val = self.rng.randint(1, 10**6)
+        payload: dict[str, Any] = {"msg": f"fuzz-{idx}", "n": n_val}
         sig = sign_payload(payload, kp.private_key_b64, sig_alg=alg)
-        mut_payload = dict(payload)
-        mut_payload["n"] = payload["n"] + 1
+        mut_payload: dict[str, Any] = {"msg": f"fuzz-{idx}", "n": n_val + 1}
         if verify_payload(mut_payload, sig, kp.public_key_b64, sig_alg=alg):
             failures.append(f"[iter {idx}] Tampered payload verified under {alg}!")
 

@@ -45,6 +45,7 @@ from hidingface.crypto import (
     supported_signature_algorithms,
 )
 from hidingface.e2ee import EncryptionError, pq_kem_native_available, supported_kem_algorithms
+from hidingface.gossip import PeerGossipTable, SignedPeerAnnouncement
 from hidingface.policy import PolicyRulepack, evaluate_manifest
 from hidingface.reputation import (
     PseudonymLeaderboard,
@@ -268,6 +269,7 @@ class SwarmNode:
         self.leaderboard = leaderboard or PseudonymLeaderboard(store.state_dir / "leaderboard.json")
         self.sentinel = sentinel or AntiSpySentinel()
         self.ci_verifier = ci_verifier
+        self.gossip_table = PeerGossipTable(store.state_dir / "gossip_peers.json")
         self._blind_swarm_relay: dict[str, list[dict[str, Any]]] = {}
         self.enforce_anti_leech = enforce_anti_leech
         self.free_bootstrap_chunks = max(0, int(free_bootstrap_chunks))
@@ -488,6 +490,38 @@ class SwarmNode:
                     )
                     return
 
+                if path == "/v1/gossip/peers":
+                    if len(req_body) > 256 * 1024:
+                        await self._send_json(writer, 413, "Payload Too Large", {"error": "GOSSIP_PAYLOAD_TOO_LARGE"})
+                        return
+                    try:
+                        data = json.loads(req_body.decode("utf-8"))
+                    except Exception:
+                        await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_JSON"})
+                        return
+                    raw_peers = data.get("peers", [])
+                    if not isinstance(raw_peers, list) or len(raw_peers) > 64:
+                        await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_GOSSIP_BATCH"})
+                        return
+                    parsed_anns: list[SignedPeerAnnouncement] = []
+                    for item in raw_peers:
+                        if isinstance(item, dict):
+                            try:
+                                parsed_anns.append(SignedPeerAnnouncement.from_dict(item))
+                            except Exception:
+                                continue
+                    merged = self.gossip_table.merge(parsed_anns)
+                    for ann in self.gossip_table.discover():
+                        if ann.endpoint_url != self.url:
+                            self._known_peers.add(ann.endpoint_url)
+                    await self._send_json(
+                        writer,
+                        200,
+                        "OK",
+                        {"merged": merged, "total_live_peers": len(self.gossip_table.discover())},
+                    )
+                    return
+
                 await self._send_json(writer, 404, "Not Found", {"error": "NOT_FOUND"})
                 return
 
@@ -522,6 +556,7 @@ class SwarmNode:
                         "private_decentralized_ci": self.ci_verifier is not None,
                         "p2p_vcs_sync": True,
                         "blind_swarm_relay": True,
+                        "signed_peer_gossip": True,
                         "policy_id": self.policy.policy_id,
                         "zero_pii_logging": True,
                         "revocation_enforced": True,
@@ -540,6 +575,16 @@ class SwarmNode:
 
             if path == "/v1/peers":
                 await self._send_json(writer, 200, "OK", {"peers": sorted(self._known_peers)})
+                return
+
+            if path == "/v1/gossip/peers":
+                live_anns = self.gossip_table.discover()
+                await self._send_json(
+                    writer,
+                    200,
+                    "OK",
+                    {"signed_gossip": True, "peers": [a.to_dict() for a in live_anns]},
+                )
                 return
 
             if path == "/v1/leaderboard":
@@ -697,11 +742,12 @@ class SwarmNode:
                     await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
                     return
 
-                manifest = self._find_manifest_containing_chunk(merkle_root, chunk_sha)
-                if manifest is None:
+                chunk_manifest = self._find_manifest_containing_chunk(merkle_root, chunk_sha)
+                if chunk_manifest is None:
                     self.sentinel.record_not_found_probe(client_source)
                     await self._send_json(writer, 404, "Not Found", {"error": "CHUNK_NOT_IN_MANIFEST"})
                     return
+                manifest = chunk_manifest
 
                 sched = OperatorSchedulePolicy.load(self.store.state_dir / "schedule.json")
                 sched_ok, sched_reason = sched.is_role_active("seeding")

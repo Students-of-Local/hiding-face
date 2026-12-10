@@ -228,7 +228,7 @@ pub fn compose_policies(policies: &[PolicyRulepack]) -> Result<PolicyRulepack, P
         policy_id,
         version: "1.0.0".to_string(),
         title: titles.into_iter().collect::<Vec<_>>().join(" + "),
-        effective_date: dates.into_iter().last().unwrap_or_default(),
+        effective_date: dates.into_iter().next_back().unwrap_or_default(),
         source_reference: refs.into_iter().collect::<Vec<_>>().join("; "),
         fail_closed_on_missing_metadata: policies.iter().any(|p| p.fail_closed_on_missing_metadata),
         require_attestation_for_covered_upload: policies.iter().any(|p| p.require_attestation_for_covered_upload),

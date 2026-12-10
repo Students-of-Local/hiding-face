@@ -33,15 +33,17 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from hidingface._io import atomic_write_bytes, atomic_write_text, file_lock
 from hidingface.crypto import canonical_json_bytes, sha256_hex
 
+_MLKEM768PrivateKey: Any = None
+_MLKEM768PublicKey: Any = None
 try:
     from cryptography.hazmat.primitives.asymmetric.mlkem import (
-        MLKEM768PrivateKey as _MLKEM768PrivateKey,
-        MLKEM768PublicKey as _MLKEM768PublicKey,
+        MLKEM768PrivateKey as _mlkem_priv,
+        MLKEM768PublicKey as _mlkem_pub,
     )
+    _MLKEM768PrivateKey = _mlkem_priv
+    _MLKEM768PublicKey = _mlkem_pub
     _HAS_MLKEM768 = True
 except Exception:  # pragma: no cover - fallback on OpenSSL < 3.5
-    _MLKEM768PrivateKey = None  # type: ignore[assignment]
-    _MLKEM768PublicKey = None  # type: ignore[assignment]
     _HAS_MLKEM768 = False
 
 CLASSICAL_KEM_ALG = "x25519"
@@ -372,8 +374,12 @@ class LocalEncryptedVault:
     def put_record(self, kind: str, data: bytes | dict[str, Any], record_id: str | None = None) -> str:
         """Encrypt and store a reasoning trace, message, uploaded file, or training dataset."""
         rid = record_id or f"vrec_{secrets.token_hex(12)}"
-        is_json = isinstance(data, dict)
-        plaintext = canonical_json_bytes(data) if is_json else bytes(data)
+        if isinstance(data, dict):
+            is_json = True
+            plaintext = canonical_json_bytes(data)
+        else:
+            is_json = False
+            plaintext = bytes(data)
         aad = f"hidingface:vault:v1:{kind}:{rid}".encode("utf-8")
         nonce = secrets.token_bytes(12)
         ct = AESGCM(self._master_key).encrypt(nonce, plaintext, aad)

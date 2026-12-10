@@ -53,6 +53,8 @@ class PiRunResult:
     text: str
     executed_locally: bool
     provider_url: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
     tool_calls: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
@@ -194,6 +196,8 @@ class PiHarnessRuntime:
                 text=resp.text,
                 executed_locally=False,
                 provider_url=remote_provider_url,
+                prompt_tokens=resp.prompt_tokens,
+                completion_tokens=resp.completion_tokens,
             )
 
         if self.local_backend is None:
@@ -209,7 +213,7 @@ class PiHarnessRuntime:
             temperature=temperature,
             system_prompt=self.system_prompt,
         )
-        text, _, _ = await self.local_backend.generate(manifest, req)
+        text, p_toks, c_toks = await self.local_backend.generate(manifest, req)
         b_root = self.bundle_root_for(manifest, lora_manifest)
         return PiRunResult(
             model_id=manifest.metadata.model_id,
@@ -218,4 +222,6 @@ class PiHarnessRuntime:
             agent_bundle_root=b_root,
             text=text,
             executed_locally=True,
+            prompt_tokens=p_toks,
+            completion_tokens=c_toks,
         )

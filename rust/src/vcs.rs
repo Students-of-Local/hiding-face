@@ -154,7 +154,7 @@ pub fn verify_commit_quorum_and_ci(
         let Some(ident) = governance.maintainers.get(mid) else {
             continue;
         };
-        if sig_obj.sig_alg.trim().to_ascii_lowercase() != ident.sig_alg.trim().to_ascii_lowercase() {
+        if !sig_obj.sig_alg.trim().eq_ignore_ascii_case(ident.sig_alg.trim()) {
             continue;
         }
         if matches!(
@@ -181,7 +181,7 @@ pub fn verify_commit_quorum_and_ci(
             let Some(v_ident) = governance.ci_verifiers.get(&att.verifier_id) else {
                 continue;
             };
-            if att.sig_alg.trim().to_ascii_lowercase() != v_ident.sig_alg.trim().to_ascii_lowercase() {
+            if !att.sig_alg.trim().eq_ignore_ascii_case(v_ident.sig_alg.trim()) {
                 continue;
             }
             if !(att.malware_scan_passed

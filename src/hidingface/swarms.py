@@ -174,7 +174,7 @@ class SwarmCoordinator:
         )
         members = {founder_id: founder.to_dict()}
         wrapped = self._wrap_group_key_for_members(swarm_id, 1, group_key, members)
-        record = {
+        record: dict[str, Any] = {
             "swarm_id": swarm_id,
             "name": name.strip(),
             "kind": kind.value,

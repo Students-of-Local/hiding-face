@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hidingface.catalog import ModelTrustRegistry
 from hidingface.crypto import DEFAULT_HASH_ALG, KeyPair, canonical_json_bytes, sha256_hex
 from hidingface.inference import InferenceBackend
 from hidingface.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
@@ -202,6 +203,12 @@ class TrainingPublisher:
             )
             + "\n",
             encoding="utf-8",
+        )
+
+        # Section newly custom-trained checkpoints into `untrusted_custom` until peer audits raise trust
+        ModelTrustRegistry(self.store.state_dir / "model_trust.json").register_custom_model(
+            manifest.merkle_root,
+            base_model_merkle_root=provenance.base_model_merkle_root,
         )
 
         decision = evaluate_manifest(manifest, self.policy, TransferAction.UPLOAD)

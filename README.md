@@ -142,6 +142,9 @@ hidf ci run --iterations 15 --sign --sig-alg ed25519+ml-dsa-65
 hidf schedule set --seeding on --inference on --train on --hours 22-7 --ac-only on --gpu-percent 40
 hidf schedule pause
 hidf schedule resume
+
+# Inspect auto-grouped standardized model/quant families vs untrusted custom-trained models
+hidf catalog show
 ```
 
 ### 5. Local protocol workbench

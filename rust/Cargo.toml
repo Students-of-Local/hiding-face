@@ -1,6 +1,6 @@
 [package]
 name = "hidingface-core"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2021"
 license = "MIT"
 description = "Memory-safe Rust core and standalone hidf CLI binary for Hiding Face Protocol v1 (crypto-agile, NIST FIPS 204 ML-DSA-65 post-quantum ready, zero-PII)."

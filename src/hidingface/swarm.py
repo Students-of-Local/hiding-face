@@ -36,6 +36,7 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
+from hidingface.catalog import ModelTrustRegistry, auto_group_manifests
 from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy
 from hidingface.crypto import (
     post_quantum_native_available,
@@ -479,6 +480,12 @@ class SwarmNode:
                     "OK",
                     {"tasks": [t.to_dict() for t in board.list_tasks()]},
                 )
+                return
+
+            if path == "/v1/catalog":
+                trust = ModelTrustRegistry(self.store.state_dir / "model_trust.json")
+                grouped = auto_group_manifests(self.store.list_manifests(), trust)
+                await self._send_json(writer, 200, "OK", grouped)
                 return
 
             if path == "/v1/models":

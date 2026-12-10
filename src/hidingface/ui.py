@@ -15,6 +15,7 @@ from typing import Any
 
 from hidingface.arsi import ArsiTaskBoard
 from hidingface.attestation import ReceiptLedger, TrustedIssuerRegistry
+from hidingface.catalog import ModelTrustRegistry, detect_quant_tag
 from hidingface.compute import ComputeMeshRegistry
 from hidingface.crypto import (
     post_quantum_native_available,
@@ -652,8 +653,8 @@ async function loadOverview() {{
   }} else {{
     const rows = data.models.map(m => `
       <tr>
-        <td><strong>${{esc(m.model_id)}}</strong><br><small>${{esc(m.version)}} · ${{esc(m.origin_country)}}</small></td>
-        <td><span class="tier-${{esc(m.tier)}}">${{esc(m.tier.toUpperCase())}}</span></td>
+        <td><strong>${{esc(m.model_id)}}</strong><br><small>${{esc(m.version)}} · ${{esc(m.origin_country)}} · ${{esc(m.quant_tag)}}</small></td>
+        <td><span class="tier-${{esc(m.tier)}}">${{esc(m.tier.toUpperCase())}}</span><br><small>${{esc(m.trust_tier)}}</small></td>
         <td>${{m.attestation_required ? 'Blinded CAT required' : 'Open local verification'}}</td>
         <td>${{esc(m.total_chunks)}} chunks · ${{esc(m.total_bytes)}} B</td>
         <td><code>${{esc(m.merkle_root.slice(0, 16))}}...</code></td>
@@ -791,15 +792,20 @@ class LocalConsoleServer:
         mesh_reg = ComputeMeshRegistry(self.store.state_dir / "compute_mesh.json")
         arsi_board = ArsiTaskBoard(self.store.state_dir / "arsi_tasks.json")
         lb = PseudonymLeaderboard(self.store.state_dir / "leaderboard.json")
+        trust_reg = ModelTrustRegistry(self.store.state_dir / "model_trust.json")
 
         models_out = []
         for m in self.store.list_manifests():
             decision = evaluate_manifest(m, self.policy, TransferAction.DOWNLOAD)
+            trec = trust_reg.get_record(m.merkle_root)
             models_out.append(
                 {
                     "model_id": m.metadata.model_id,
                     "version": m.metadata.version,
                     "origin_country": m.metadata.origin_country,
+                    "quant_tag": detect_quant_tag(m),
+                    "trust_tier": trec.tier.value,
+                    "trust_score": trec.trust_score,
                     "merkle_root": m.merkle_root,
                     "total_bytes": m.total_bytes,
                     "total_chunks": m.total_chunks,

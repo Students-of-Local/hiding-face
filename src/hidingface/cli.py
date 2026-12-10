@@ -19,6 +19,7 @@ from hidingface.attestation import (
     TrustedIssuerRegistry,
     verify_attestation_token,
 )
+from hidingface.catalog import ModelTrustRegistry, auto_group_manifests
 from hidingface.ci import UltrafastCIRunner
 from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy, create_compute_offer
 from hidingface.crypto import (
@@ -691,6 +692,23 @@ def _cmd_arsi(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_catalog(args: argparse.Namespace) -> int:
+    store = ModelStore(Path(args.data_dir) if args.data_dir else None)
+    trust = ModelTrustRegistry(store.state_dir / "model_trust.json")
+    if args.cat_cmd == "show":
+        print(json.dumps(auto_group_manifests(store.list_manifests(), trust), indent=2))
+        return 0
+    if args.cat_cmd == "pin":
+        rec = trust.pin_standardized_verified(args.merkle_root, base_model_merkle_root=args.base_root)
+        print(json.dumps(rec.to_dict(), indent=2))
+        return 0
+    if args.cat_cmd == "slash":
+        rec = trust.slash_model(args.merkle_root, reason=args.reason)
+        print(json.dumps(rec.to_dict(), indent=2))
+        return 0
+    return 1
+
+
 def _cmd_schedule(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
     sched_path = store.state_dir / "schedule.json"
@@ -1056,6 +1074,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_apost.add_argument("--min-amorphous", type=int, default=10)
     p_apost.add_argument("--bounty", type=int, default=0)
     p_arsi.set_defaults(func=_cmd_arsi)
+
+    p_cat = sub.add_parser("catalog", help="Inspect auto-grouped model/quant families and trust sections (verified vs custom untrusted).")
+    cat_sub = p_cat.add_subparsers(dest="cat_cmd", required=True)
+    cat_sub.add_parser("show", help="Print auto-grouped model/quant families sectioned by trust tier.")
+    p_cpin = cat_sub.add_parser("pin", help="Pin a verified standardized model or quant Merkle root locally.")
+    p_cpin.add_argument("merkle_root")
+    p_cpin.add_argument("--base-root", default="")
+    p_cslash = cat_sub.add_parser("slash", help="Quarantine and slash a compromised model Merkle root.")
+    p_cslash.add_argument("merkle_root")
+    p_cslash.add_argument("--reason", default="Slashed by security audit.")
+    p_cat.set_defaults(func=_cmd_catalog)
 
     p_sch = sub.add_parser("schedule", help="Pause, resume, or schedule opportunistic seeding, inference, training, and CI on this device.")
     sch_sub = p_sch.add_subparsers(dest="sched_cmd", required=True)

@@ -48,6 +48,18 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
+from hidingface.catalog import (
+    MIN_INDEPENDENT_VERIFIERS,
+    PROMOTION_TRUST_THRESHOLD,
+    ModelTrustRecord,
+    ModelTrustRegistry,
+    ModelTrustTier,
+    ModelVerificationAttestation,
+    auto_group_manifests,
+    canonical_family_id,
+    create_model_verification_attestation,
+    detect_quant_tag,
+)
 from hidingface.ci import (
     AutoMergeResult,
     CICheckResult,
@@ -175,10 +187,20 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 __all__ = [
     "__version__",
+    "MIN_INDEPENDENT_VERIFIERS",
+    "ModelTrustRecord",
+    "ModelTrustRegistry",
+    "ModelTrustTier",
+    "ModelVerificationAttestation",
+    "PROMOTION_TRUST_THRESHOLD",
+    "auto_group_manifests",
+    "canonical_family_id",
+    "create_model_verification_attestation",
+    "detect_quant_tag",
     "AgentAttestation",
     "AgentTrustTier",
     "AmorphousAuditResult",

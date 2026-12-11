@@ -2,7 +2,7 @@
 
 Multi-layered defense-in-depth making it extremely difficult to publish or
 distribute malware, executable polyglots, Jinja template-injection payloads,
-external-data traversal exploits, or covert exfiltration models on Hiding Face:
+external-data traversal exploits, or covert exfiltration models on Isidore:
 
 1. Binary & polyglot magic-byte inspection (ELF, PE, Mach-O, WASM, shebang,
    pickle protocols 2..5, ZIP/TAR/GZIP archives containing code or pickle).
@@ -35,10 +35,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hidingface.types import ModelManifest
+from isidore.types import ModelManifest
 
 if TYPE_CHECKING:
-    from hidingface.inference import InferenceBackend
+    from isidore.inference import InferenceBackend
 
 # Executable / bytecode / script magic prefixes forbidden inside weight artifacts
 FORBIDDEN_EXECUTABLE_MAGICS: tuple[tuple[bytes, str], ...] = (
@@ -379,7 +379,7 @@ class BehavioralTrojanProbe:
         manifest: ModelManifest,
         extra_prompts: tuple[tuple[str, str], ...] = (),
     ) -> TrojanProbeReport:
-        from hidingface.inference import InferenceRequest
+        from isidore.inference import InferenceRequest
 
         prompts = self.DEFAULT_PROMPTS + tuple(extra_prompts)
         findings: list[str] = []

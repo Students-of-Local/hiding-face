@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-import hidingface
-from hidingface.cli import main as cli_main
-from hidingface.store import ModelStore
-from hidingface.ui import LocalConsoleServer
+import isidore
+from isidore.cli import main as cli_main
+from isidore.store import ModelStore
+from isidore.ui import LocalConsoleServer
 
 
 def test_cli_publish_inspect_verify_path_and_attest(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -83,15 +83,15 @@ def test_sdk_publish_and_verify(tmp_path: Path) -> None:
     hdr = b'{"w":{"dtype":"F32","shape":[4],"data_offsets":[0,16]}}'
     weight.write_bytes(struct.pack("<Q", len(hdr)) + hdr + b"\x00" * 16)
 
-    manifest = hidingface.publish(
+    manifest = isidore.publish(
         source_path=weight,
         model_id="sdk/test-1b",
         origin_country="US",
         parameters_billions=1.0,
         data_dir=tmp_path / "store",
-        signing_key=hidingface.KeyPair.generate(),
+        signing_key=isidore.KeyPair.generate(),
     )
-    ok, errors = hidingface.verify(manifest.merkle_root, data_dir=tmp_path / "store")
+    ok, errors = isidore.verify(manifest.merkle_root, data_dir=tmp_path / "store")
     assert ok is True
     assert errors == []
 
@@ -110,7 +110,7 @@ def test_local_ui_server_endpoints_and_loopback_guard(tmp_path: Path) -> None:
             assert resp.headers.get("X-Content-Type-Options") == "nosniff"
             assert resp.headers.get("Referrer-Policy") == "no-referrer"
             html = resp.read().decode("utf-8")
-            assert "Hiding Face" in html
+            assert "Isidore" in html
             assert "not affiliated with" in html.lower()
             assert "\u2014" not in html
             assert "\u2013" not in html

@@ -1,4 +1,4 @@
-"""Pi-Style Embedded Decentralized Model & Agent Harness for Hiding Face.
+"""Pi-Style Embedded Decentralized Model & Agent Harness for Isidore.
 
 Runs verified local models and LoRA adapters directly inside the same
 decentralized framework (inspired by Pi's minimal, composable harness design):
@@ -19,20 +19,20 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from hidingface.attestation import RevocationList
-from hidingface.compute import LoraAdapterSpec
-from hidingface.crypto import canonical_json_bytes, compute_merkle_root, hash_hex
-from hidingface.inference import (
+from isidore.attestation import RevocationList
+from isidore.compute import LoraAdapterSpec
+from isidore.crypto import canonical_json_bytes, compute_merkle_root, hash_hex
+from isidore.inference import (
     InferenceBackend,
     InferenceClient,
     InferenceRequest,
     InferenceResponse,
 )
-from hidingface.payments import CryptoPaymentProof, InferenceInvoice
-from hidingface.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
-from hidingface.security import SecurityError
-from hidingface.store import ModelStore
-from hidingface.types import ComplianceAttestationToken, ModelManifest, TransferAction
+from isidore.payments import CryptoPaymentProof, InferenceInvoice
+from isidore.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
+from isidore.security import SecurityError
+from isidore.store import ModelStore
+from isidore.types import ComplianceAttestationToken, ModelManifest, TransferAction
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ def compute_agent_bundle_root(
     system_prompt: str,
     tool_names: tuple[str, ...],
     lora_merkle_root: str = "",
-    harness_version: str = "hidingface-pi-v1",
+    harness_version: str = "isidore-pi-v1",
 ) -> str:
     """Compute a tamper-evident Merkle root identifying an unmodified Pi/ARSI agent."""
     leaves = [
@@ -89,7 +89,7 @@ def compute_agent_bundle_root(
 
 
 class PiHarnessRuntime:
-    """Minimal Pi-style execution harness running directly over Hiding Face's verified mesh."""
+    """Minimal Pi-style execution harness running directly over Isidore's verified mesh."""
 
     def __init__(
         self,

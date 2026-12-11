@@ -30,8 +30,8 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from hidingface._io import atomic_write_bytes, atomic_write_text, file_lock
-from hidingface.crypto import canonical_json_bytes, sha256_hex
+from isidore._io import atomic_write_bytes, atomic_write_text, file_lock
+from isidore.crypto import canonical_json_bytes, sha256_hex
 
 _MLKEM768PrivateKey: Any = None
 _MLKEM768PublicKey: Any = None
@@ -176,7 +176,7 @@ def _derive_aead_key(shared_secret: bytes, salt: bytes, aad: bytes) -> bytes:
         algorithm=hashes.SHA3_256(),
         length=32,
         salt=salt,
-        info=b"hidingface:e2ee:v1:" + aad,
+        info=b"isidore:e2ee:v1:" + aad,
     )
     return hkdf.derive(shared_secret)
 
@@ -305,7 +305,7 @@ def encrypt_file_for_peer(
 ) -> dict[str, Any]:
     """Encrypt an uploaded data file or private training dataset end-to-end for a peer."""
     data = source_path.expanduser().resolve().read_bytes()
-    aad = f"hidingface:file:v1:{purpose}".encode("utf-8")
+    aad = f"isidore:file:v1:{purpose}".encode("utf-8")
     payload = {
         "filename": source_path.name,
         "purpose": purpose,
@@ -331,7 +331,7 @@ def decrypt_file_from_peer(
 ) -> Path:
     """Authenticate and decrypt a peer-encrypted uploaded file or training dataset."""
     env = EncryptedEnvelope.from_dict(json.loads(envelope_path.read_text(encoding="utf-8")))
-    aad = f"hidingface:file:v1:{purpose}".encode("utf-8")
+    aad = f"isidore:file:v1:{purpose}".encode("utf-8")
     payload = open_json(env, recipient_keypair, expected_aad=aad)
     raw = base64.b64decode(payload["content_b64"])
     if sha256_hex(raw) != str(payload["sha256"]).lower():
@@ -380,7 +380,7 @@ class LocalEncryptedVault:
         else:
             is_json = False
             plaintext = bytes(data)
-        aad = f"hidingface:vault:v1:{kind}:{rid}".encode("utf-8")
+        aad = f"isidore:vault:v1:{kind}:{rid}".encode("utf-8")
         nonce = secrets.token_bytes(12)
         ct = AESGCM(self._master_key).encrypt(nonce, plaintext, aad)
         envelope = {
@@ -404,7 +404,7 @@ class LocalEncryptedVault:
             raise FileNotFoundError(f"Vault record '{record_id}' not found.")
         env = json.loads(p.read_text(encoding="utf-8"))
         kind = str(env["kind"])
-        aad = f"hidingface:vault:v1:{kind}:{record_id}".encode("utf-8")
+        aad = f"isidore:vault:v1:{kind}:{record_id}".encode("utf-8")
         nonce = base64.b64decode(env["nonce_b64"])
         ct = base64.b64decode(env["ciphertext_b64"])
         try:

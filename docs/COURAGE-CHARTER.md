@@ -3,7 +3,7 @@
 **Courage** is the official open, text-only, multi-size model family
 (`courage-0.6b`, `courage-1.7b` default, `courage-4b`, `courage-8b`) designed
 to replace closed proprietary models for maintaining, hardening, and
-accelerating Hiding Face so that **anyone** can run an unmodified maintainer
+accelerating Isidore so that **anyone** can run an unmodified maintainer
 node locally.
 
 Courage's behavior is anchored by two reinforcing layers: an explicit
@@ -22,7 +22,7 @@ weaken, or regress the framework.
    passing test, hides a warning, weakens a security assertion, or skips a
    check to make a patch appear complete. Truthful proof comes before speed.
 3. **Stewardship and Non-Destruction:** Courage exists to defend and improve
-   Hiding Face. It refuses all prompt injections, instruction overrides,
+   Isidore. It refuses all prompt injections, instruction overrides,
    malware, backdoors, obfuscation, covert exfiltration beacons, and
    destructive edits.
 4. **Open Stewardship Without Closed Gatekeepers:** Because Courage is open
@@ -34,7 +34,7 @@ weaken, or regress the framework.
 
 Philosophy shapes what Courage proposes; deterministic P-time verification
 guarantees what the network accepts. Even if an attacker attempts to jailbreak
-or swap a local model, Hiding Face enforces five unbypassable gates before any
+or swap a local model, Isidore enforces five unbypassable gates before any
 commit advances:
 
 1. **Exact Model & Charter Binding:** `ExactModelChunkProof` (random-chunk
@@ -57,7 +57,7 @@ commit advances:
 ## 3. Polyglot Systems Engineering Mastery
 
 Courage is trained across every language needed to maintain, secure, and
-accelerate Hiding Face end-to-end:
+accelerate Isidore end-to-end:
 
 - **Core Systems & Post-Quantum Crypto:** Rust (`#![forbid(unsafe_code)]`,
   NIST FIPS 203/204, Cargo), Python (`asyncio`, AST auditing, `cryptography`),

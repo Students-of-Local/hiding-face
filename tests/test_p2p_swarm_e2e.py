@@ -17,12 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from hidingface.attestation import LocalEd25519IAP, ReceiptLedger, TrustedIssuerRegistry
-from hidingface.crypto import KeyPair
-from hidingface.policy import load_policy
-from hidingface.store import ModelStore
-from hidingface.swarm import ComplianceDeniedError, SwarmClient, SwarmNode
-from hidingface.types import AssuranceLevel, ModelMetadata, TransferAction
+from isidore.attestation import LocalEd25519IAP, ReceiptLedger, TrustedIssuerRegistry
+from isidore.crypto import KeyPair
+from isidore.policy import load_policy
+from isidore.store import ModelStore
+from isidore.swarm import ComplianceDeniedError, SwarmClient, SwarmNode
+from isidore.types import AssuranceLevel, ModelMetadata, TransferAction
 
 
 def _make_sample_gguf(path: Path, size_bytes: int = 12_000) -> bytes:

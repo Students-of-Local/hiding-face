@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     KeyPair,
     ModelMetadata,
     ModelStore,
@@ -23,8 +23,8 @@ from hidingface import (
     detect_quant_tag,
     load_policy,
 )
-from hidingface.cli import main as cli_main
-from hidingface.swarm import _http_get
+from isidore.cli import main as cli_main
+from isidore.swarm import _http_get
 
 
 def _pack_gguf(store: ModelStore, tmp_path: Path, filename: str, model_id: str, params_b: float):
@@ -90,7 +90,7 @@ def test_auto_grouping_quants_and_custom_untrusted_promotion_lifecycle(tmp_path:
     assert slashed.trust_score == 0
     assert slashed.sandbox_required is True
 
-    # CLI `hidf catalog show` + SwarmNode `/v1/catalog` work cleanly
+    # CLI `isid catalog show` + SwarmNode `/v1/catalog` work cleanly
     assert cli_main(["--data-dir", str(tmp_path / "store"), "catalog", "show"]) == 0
     cli_cat = json.loads(capsys.readouterr().out)
     assert len(cli_cat["sections"]["standardized_verified"]) == 3

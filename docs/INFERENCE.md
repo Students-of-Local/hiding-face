@@ -1,6 +1,6 @@
 # Peer-to-Peer Crypto-Paid Inference
 
-Hiding Face lets peers serve local model inference directly to each other and settle payments peer-to-peer in ETH or USDC with no central broker, no accounts, and zero PII on the wire.
+Isidore lets peers serve local model inference directly to each other and settle payments peer-to-peer in ETH or USDC with no central broker, no accounts, and zero PII on the wire.
 
 ## Protocol Flow (HTTP 402 + EIP-681)
 
@@ -12,7 +12,7 @@ Hiding Face lets peers serve local model inference directly to each other and se
    - `eip681_uri`: Standard EIP-681 payment URI ready for **Rainbow Wallet**, MetaMask, Coinbase Wallet, Rabby, or any EVM wallet:
      - ETH: `ethereum:<recipient>@<chain_id>?value=<amount_wei>`
      - USDC: `ethereum:<usdc_contract>@<chain_id>/transfer?address=<recipient>&uint256=<amount_atomic>`
-3. **Direct wallet settlement:** The caller pays the provider's address directly from their wallet (for example Rainbow Wallet) or signs an off-chain Ed25519 channel voucher, then retries `POST /v1/inference/completions` with `X-HidingFace-Payment-Proof`.
+3. **Direct wallet settlement:** The caller pays the provider's address directly from their wallet (for example Rainbow Wallet) or signs an off-chain Ed25519 channel voucher, then retries `POST /v1/inference/completions` with `X-Isidore-Payment-Proof`.
 4. **Fail-closed verification and replay defense:**
    - `EvmJsonRpcVerifier` verifies the transaction on-chain via standard JSON-RPC (`eth_getTransactionReceipt`, `eth_getTransactionByHash`, `eth_blockNumber`), checking `status == 0x1`, confirmation depth, recipient address, ERC-20 `Transfer` logs for USDC, and exact amount.
    - `SpentPaymentStore` records every redeemed `tx_hash` and `voucher_id` in an append-only ledger so no payment can ever be replayed.
@@ -20,10 +20,10 @@ Hiding Face lets peers serve local model inference directly to each other and se
 
 ## Running a Paid Provider Node
 
-Start a local inference server (such as `llama-server`, Ollama, or vLLM on `http://127.0.0.1:8080`), then expose it over Hiding Face:
+Start a local inference server (such as `llama-server`, Ollama, or vLLM on `http://127.0.0.1:8080`), then expose it over Isidore:
 
 ```sh
-hidingface provide \
+isidore provide \
   --backend openai \
   --upstream-url http://127.0.0.1:8080 \
   --payout-address 0xYourProviderAddressHere \
@@ -38,10 +38,10 @@ hidingface provide \
 
 ```sh
 # 1. Fetch a signed quote and EIP-681 URI (works directly with Rainbow Wallet)
-hidingface quote local/my-model-7b --provider http://127.0.0.1:7755 --out invoice.json
+isidore quote local/my-model-7b --provider http://127.0.0.1:7755 --out invoice.json
 
 # 2. Pay the EIP-681 URI in Rainbow Wallet (or any EVM wallet) and pass the tx hash
-hidingface infer local/my-model-7b \
+isidore infer local/my-model-7b \
   --provider http://127.0.0.1:7755 \
   --prompt "Summarize Merkle verification." \
   --invoice invoice.json \

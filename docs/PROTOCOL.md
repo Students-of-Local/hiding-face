@@ -1,8 +1,8 @@
-# Hiding Face Wire Protocol Specification (v1)
+# Isidore Wire Protocol Specification (v1)
 
 This specification defines the exact HTTP/1.1, cryptographic, post-quantum,
-and JSON contracts for **Hiding Face Protocol v1** so implementations in
-Python (`src/hidingface/`), Rust (`rust/`), Go, TypeScript, or Swift
+and JSON contracts for **Isidore Protocol v1** so implementations in
+Python (`src/isidore/`), Rust (`rust/`), Go, TypeScript, or Swift
 interoperate byte-for-byte.
 
 Cross-language conformance vectors live in [spec/conformance_v1.json](../spec/conformance_v1.json)
@@ -14,7 +14,7 @@ and are verified in CI by both Python `pytest` and Rust `cargo test`.
   TLS 1.3 with hybrid `X25519MLKEM768` negotiated automatically on OpenSSL
   3.5+ servers), directly or tunneled over RFC 1928 SOCKS5h (`ATYP=0x03`
   remote DNS resolution, compatible with Tor `.onion` services).
-- **Anti-fingerprinting:** Clients send neutral `User-Agent: HidingFace/1`
+- **Anti-fingerprinting:** Clients send neutral `User-Agent: Isidore/1`
   and shuffle missing chunk download order across peers. Servers log zero
   client IPs, zero prompts, and return sanitized error codes with zero stack
   or filesystem path leakage.
@@ -22,7 +22,7 @@ and are verified in CI by both Python `pytest` and Rust `cargo test`.
   and RFC 9112 `Transfer-Encoding: chunked` responses so peers work behind
   Nginx, Caddy, Cloudflare, and caching relays.
 - **Standard response headers:**
-  - `X-HidingFace-Protocol: 1`
+  - `X-Isidore-Protocol: 1`
   - `X-Content-Type-Options: nosniff`
   - `Cache-Control: no-store`
 - **Schema compatibility:** Manifests carry `schema_version` (`"<major>.<minor>"`).
@@ -52,9 +52,9 @@ and are verified in CI by both Python `pytest` and Rust `cargo test`.
 - **Domain-Separated Binary Merkle Tree:**
   - Leaf hash: `H(0x00 || raw_chunk_digest_bytes)`
   - Interior node: `H(0x01 || left_bytes || right_bytes)` (odd tail duplicated)
-  - Empty tree: `H("hidingface:merkle:empty")`
+  - Empty tree: `H("isidore:merkle:empty")`
 - **Blinded Subject Commitment:**
-  `H("hidingface:subject:v1:" || 32_random_salt_bytes || ":" || subject_handle)`
+  `H("isidore:subject:v1:" || 32_random_salt_bytes || ":" || subject_handle)`
   producing a 64-char (`sha256`/`sha3_256`/`blake2b`) or 128-char (`sha512`/`sha3_512`)
   hex digest.
 
@@ -62,12 +62,12 @@ and are verified in CI by both Python `pytest` and Rust `cargo test`.
 
 | Header | Max Decoded Size | Encoding | Purpose |
 | --- | --- | --- | --- |
-| `X-HidingFace-Protocol` | 16 B | ASCII integer (`1`) | Wire protocol version |
-| `X-HidingFace-Attestation` | 16 KiB | URL-safe base64 canonical JSON | Zero-PII `ComplianceAttestationToken` (sized for ML-DSA-65 and hybrid PQ tokens) |
-| `X-HidingFace-Payment-Proof` | 16 KiB | URL-safe base64 canonical JSON | `CryptoPaymentProof` (`onchain_tx` or `signed_voucher`) for HTTP 402 inference |
-| `X-HidingFace-Seeder-Proof` | 16 KiB | URL-safe base64 canonical JSON | Short-lived signed `SeederMaskProof` proving verified seeder trust for anti-leech priority |
-| `X-HidingFace-PoW-Solution` | 64 B | ASCII hex nonce | Lightweight SHA-256 hashcash solution answering `429 POW_CHALLENGE_REQUIRED` |
-| `X-HidingFace-Encrypted` | 1 B | ASCII `1` | Marks request/response body as Hybrid `X25519+ML-KEM-768` + `AES-256-GCM` E2EE envelope |
+| `X-Isidore-Protocol` | 16 B | ASCII integer (`1`) | Wire protocol version |
+| `X-Isidore-Attestation` | 16 KiB | URL-safe base64 canonical JSON | Zero-PII `ComplianceAttestationToken` (sized for ML-DSA-65 and hybrid PQ tokens) |
+| `X-Isidore-Payment-Proof` | 16 KiB | URL-safe base64 canonical JSON | `CryptoPaymentProof` (`onchain_tx` or `signed_voucher`) for HTTP 402 inference |
+| `X-Isidore-Seeder-Proof` | 16 KiB | URL-safe base64 canonical JSON | Short-lived signed `SeederMaskProof` proving verified seeder trust for anti-leech priority |
+| `X-Isidore-PoW-Solution` | 64 B | ASCII hex nonce | Lightweight SHA-256 hashcash solution answering `429 POW_CHALLENGE_REQUIRED` |
+| `X-Isidore-Encrypted` | 1 B | ASCII `1` | Marks request/response body as Hybrid `X25519+ML-KEM-768` + `AES-256-GCM` E2EE envelope |
 
 HTTP request header budget is 32 KiB to accommodate combined post-quantum
 attestation and payment headers cleanly.
@@ -86,7 +86,7 @@ attestation and payment headers cleanly.
 | `GET` | `/v1/catalog` | `200` auto-grouped model/quant/LoRA families sectioned into `standardized_verified`, `community_trusted`, `untrusted_custom`, and `quarantined_slashed` |
 | `GET` | `/v1/swarms` | `200` active formed E2EE swarms (metadata only; zero plaintext messages or traces) |
 | `GET` | `/v1/models` | `200` catalog with `merkle_root`, `tier`, `attestation_required` |
-| `GET` | `/v1/manifests/{ref}` | `200` signed `.hfm.json` manifest by `merkle_root` or `model_id` |
+| `GET` | `/v1/manifests/{ref}` | `200` signed `.ism.json` manifest by `merkle_root` or `model_id` |
 | `GET` | `/v1/chunks/{merkle_root}/{chunk_sha256}` | `200` raw chunk bytes (`403` if `covered` without valid non-revoked CAT) |
 | `GET` | `/v1/ci/info` | `200` verifier ID, signing key, and Hybrid PQ KEM public key (`x25519+ml-kem-768`) |
 | `POST` | `/v1/ci/verify` | `200` sealed `EncryptedEnvelope` containing Hybrid PQ `CIAttestation` (`426` on plaintext, `503` when paused) |

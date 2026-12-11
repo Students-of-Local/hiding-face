@@ -12,9 +12,9 @@ from typing import Any
 
 import pytest
 
-from hidingface.attestation import LocalEd25519IAP, ReceiptLedger, TrustedIssuerRegistry
-from hidingface.crypto import KeyPair
-from hidingface.inference import (
+from isidore.attestation import LocalEd25519IAP, ReceiptLedger, TrustedIssuerRegistry
+from isidore.crypto import KeyPair
+from isidore.inference import (
     EchoTestBackend,
     InferenceClient,
     InferenceNode,
@@ -22,7 +22,7 @@ from hidingface.inference import (
     OpenAICompatibleBackend,
     PaymentRequiredError,
 )
-from hidingface.payments import (
+from isidore.payments import (
     DEFAULT_USDC_CONTRACTS,
     ERC20_TRANSFER_TOPIC,
     EvmJsonRpcVerifier,
@@ -33,11 +33,11 @@ from hidingface.payments import (
     create_signed_voucher_proof,
     issue_invoice,
 )
-from hidingface.policy import load_policy
-from hidingface.security import SecurityError
-from hidingface.store import ModelStore
-from hidingface.swarm import ComplianceDeniedError
-from hidingface.types import AssuranceLevel, ModelMetadata, TransferAction
+from isidore.policy import load_policy
+from isidore.security import SecurityError
+from isidore.store import ModelStore
+from isidore.swarm import ComplianceDeniedError
+from isidore.types import AssuranceLevel, ModelMetadata, TransferAction
 
 PROVIDER_ADDR = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 

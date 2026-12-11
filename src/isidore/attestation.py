@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from hidingface._io import append_jsonl_durable, atomic_write_text, file_lock
-from hidingface.crypto import (
+from isidore._io import append_jsonl_durable, atomic_write_text, file_lock
+from isidore.crypto import (
     KeyPair,
     UnsupportedAlgorithmError,
     canonical_json_bytes,
@@ -30,7 +30,7 @@ from hidingface.crypto import (
     sign_payload,
     verify_payload,
 )
-from hidingface.types import (
+from isidore.types import (
     AssuranceLevel,
     ComplianceAttestationToken,
     ComplianceReceipt,

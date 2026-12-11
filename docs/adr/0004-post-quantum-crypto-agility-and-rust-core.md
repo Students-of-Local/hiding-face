@@ -5,7 +5,7 @@
 
 ## Context
 
-Hiding Face must remain secure, verifiable, and legally adaptable over a
+Isidore must remain secure, verifiable, and legally adaptable over a
 10-year horizon:
 
 1. **Quantum threat to long-lived signatures and hashes:** Cryptographically
@@ -18,7 +18,7 @@ Hiding Face must remain secure, verifiable, and legally adaptable over a
 3. **Runtime longevity and memory safety:** Python is the primary ecosystem
    for local AI developers (`llama.cpp`, Ollama, vLLM), while a compiled,
    memory-safe Rust core (`#![forbid(unsafe_code)]`) provides a zero-runtime
-   static `hidf` binary that cannot break on interpreter upgrades.
+   static `isid` binary that cannot break on interpreter upgrades.
 
 ## Decision
 
@@ -38,16 +38,16 @@ Hiding Face must remain secure, verifiable, and legally adaptable over a
    `verify_policy_signature`) and durable `RevocationList` checks across
    tokens, IAP issuer keys, and model publishers.
 4. **Hybrid Rust Core + Python SDK Verified by Conformance Vectors:**
-   Ship `rust/` (`hidingface-core` crate + standalone `hidf` binary with
+   Ship `rust/` (`isidore-core` crate + standalone `isid` binary with
    `#![forbid(unsafe_code)]`, `ed25519-dalek`, and `fips204`) alongside the
-   Python SDK (`src/hidingface/` backed by `cryptography` / OpenSSL 3.5).
+   Python SDK (`src/isidore/` backed by `cryptography` / OpenSSL 3.5).
    Enforce byte-for-byte parity in CI via `spec/conformance_v1.json`.
 
 ## Consequences
 
 - Python AI developers keep zero-friction `InferenceBackend` and SDK hooks
   with a single runtime dependency (`cryptography`).
-- Security-sensitive operators gain a standalone memory-safe Rust `hidf`
+- Security-sensitive operators gain a standalone memory-safe Rust `isid`
   binary that independently verifies Python/OpenSSL ML-DSA-65 artifacts,
   composed policies, and Merkle roots.
 - Header size budgets increase cleanly from 8 KiB to 16 KiB (32 KiB total

@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hidingface._io import atomic_write_text, file_lock
-from hidingface.crypto import (
+from isidore._io import atomic_write_text, file_lock
+from isidore.crypto import (
     DEFAULT_SIG_ALG,
     KeyPair,
     UnsupportedAlgorithmError,
@@ -66,7 +66,7 @@ def trust_tier_badge(score: int) -> str:
 
 def compute_epoch_nullifier(master_secret_hex: str, epoch: int) -> str:
     """Derive a one-time epoch nullifier without revealing master_secret or old_mask_id."""
-    raw = f"hidingface:mask:nullifier:v1:{master_secret_hex}:{epoch}".encode("utf-8")
+    raw = f"isidore:mask:nullifier:v1:{master_secret_hex}:{epoch}".encode("utf-8")
     return hash_hex(raw, hash_alg="sha3_256")
 
 
@@ -161,7 +161,7 @@ class SeederIdentity:
 
 @dataclass(frozen=True)
 class SeederMaskProof:
-    """Short-lived signed proof sent in `X-HidingFace-Seeder-Proof` to bypass anti-leech throttles."""
+    """Short-lived signed proof sent in `X-Isidore-Seeder-Proof` to bypass anti-leech throttles."""
 
     mask_id: str
     public_key_b64: str

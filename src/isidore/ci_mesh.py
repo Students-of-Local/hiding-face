@@ -14,10 +14,10 @@ code, patches, test logs, and submitter identity completely private:
      one-time ephemeral reply KEM key, and immediately wipe the workspace
      (zero source retention, zero PII logging).
    - Clients fan out encrypted jobs in parallel to M peers, verify K-of-M
-     independent signed attestations, and atomically merge into `HidingFaceVCS`.
+     independent signed attestations, and atomically merge into `IsidoreVCS`.
 
 2. **GitHub-Independent P2P VCS Sync (`sync_vcs_from_peers`):**
-   - Any node can bootstrap or sync the full Hiding Face codebase directly from
+   - Any node can bootstrap or sync the full Isidore codebase directly from
      P2P peers (`/v1/vcs/head`, `/v1/vcs/commits/<hash>`, `/v1/vcs/blobs/<digest>`),
      re-verifying every blob hash, M-of-N maintainer quorum, K-of-M decentralized
      CI attestations, and the founder-proof malware gate locally.
@@ -35,18 +35,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from hidingface._io import decode_chunked_body
-from hidingface.ci import UltrafastCIRunner
-from hidingface.compute import OperatorSchedulePolicy
-from hidingface.crypto import KeyPair, hash_hex, verify_payload
-from hidingface.e2ee import (
+from isidore._io import decode_chunked_body
+from isidore.ci import UltrafastCIRunner
+from isidore.compute import OperatorSchedulePolicy
+from isidore.crypto import KeyPair, hash_hex, verify_payload
+from isidore.e2ee import (
     EncryptedEnvelope,
     EncryptionError,
     HybridKemKeyPair,
     open_json,
     seal_json,
 )
-from hidingface.security import (
+from isidore.security import (
     SecurityError,
     sanitize_relative_path,
     validate_digest_hex,
@@ -55,11 +55,11 @@ from hidingface.security import (
 
 MAX_HTTP_HEADER_BYTES = 32 * 1024
 MAX_HTTP_BODY_BYTES = 68 * 1024 * 1024
-from hidingface.vcs import (
+from isidore.vcs import (
     GENESIS_PARENT,
     CIAttestation,
     GovernanceState,
-    HidingFaceVCS,
+    IsidoreVCS,
     VcsCommit,
     VcsError,
     audit_test_tree_non_vacuous,
@@ -67,8 +67,8 @@ from hidingface.vcs import (
     scan_source_tree_for_malware,
 )
 
-CI_JOB_AAD = b"hidingface:ci:job:v1"
-CI_RESULT_AAD = b"hidingface:ci:result:v1"
+CI_JOB_AAD = b"isidore:ci:job:v1"
+CI_RESULT_AAD = b"isidore:ci:result:v1"
 DEFAULT_MAX_CI_FILES = 256
 DEFAULT_MAX_CI_BYTES = 8 * 1024 * 1024  # 8 MiB per remote blind CI bundle
 
@@ -91,7 +91,7 @@ async def _http_request(
     timeout: float = 30.0,
 ) -> tuple[int, dict[str, str], bytes]:
     """Minimal async HTTP/1.1 client supporting Tor/I2P SOCKS5h (`proxy_url`)."""
-    from hidingface.swarm import _open_connection_with_optional_socks5
+    from isidore.swarm import _open_connection_with_optional_socks5
 
     clean_base = validate_peer_url(peer_url)
     parsed = urlparse(clean_base)
@@ -107,7 +107,7 @@ async def _http_request(
         req_headers = {
             "Host": parsed.netloc,
             "Connection": "close",
-            "User-Agent": "HidingFace/1",
+            "User-Agent": "Isidore/1",
         }
         if body:
             req_headers["Content-Type"] = "application/json"
@@ -251,7 +251,7 @@ class PrivateCIVerifier:
         t0 = time.perf_counter()
 
         # Execute inside a strictly ephemeral temporary directory wiped immediately on exit
-        with tempfile.TemporaryDirectory(prefix="hidf-ci-ephemeral-") as tmp_str:
+        with tempfile.TemporaryDirectory(prefix="isid-ci-ephemeral-") as tmp_str:
             tmp_root = Path(tmp_str).resolve()
             for rel, content in files.items():
                 dest = (tmp_root / rel).resolve()
@@ -433,7 +433,7 @@ class PrivateCIMeshClient:
                 peer_url,
                 "/v1/ci/verify",
                 body=req_bytes,
-                headers={"X-HidingFace-Encrypted": "1"},
+                headers={"X-Isidore-Encrypted": "1"},
                 proxy_url=self.proxy_url,
                 timeout=self.timeout,
             )
@@ -479,7 +479,7 @@ class PrivateCIMeshClient:
 
     async def collect_quorum_and_merge(
         self,
-        vcs: HidingFaceVCS,
+        vcs: IsidoreVCS,
         commit: VcsCommit,
         files: dict[str, bytes],
         peer_urls: list[str],
@@ -592,13 +592,13 @@ class PrivateCIMeshClient:
 
 
 async def sync_vcs_from_peers(
-    local_vcs: HidingFaceVCS,
+    local_vcs: IsidoreVCS,
     peer_urls: list[str],
     initial_governance: GovernanceState | None = None,
     proxy_url: str | None = None,
     timeout: float = 20.0,
 ) -> dict[str, Any]:
-    """Bootstrap or sync a full HidingFaceVCS repository directly from P2P peers (zero GitHub).
+    """Bootstrap or sync a full IsidoreVCS repository directly from P2P peers (zero GitHub).
 
     Re-verifies every blob digest, M-of-N maintainer quorum, K-of-M decentralized CI
     attestations, and the unbypassable founder-proof malware gate locally.

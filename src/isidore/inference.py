@@ -1,4 +1,4 @@
-"""Peer-to-Peer Crypto-Paid Inference Mesh for Hiding Face.
+"""Peer-to-Peer Crypto-Paid Inference Mesh for Isidore.
 
 Allows any node to serve inference for locally verified models to other peers,
 enforcing:
@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 from urllib.parse import urlparse
 
-from hidingface._io import decode_chunked_body
-from hidingface.attestation import (
+from isidore._io import decode_chunked_body
+from isidore.attestation import (
     AttestationError,
     ReceiptLedger,
     RevocationList,
@@ -31,14 +31,14 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
-from hidingface.compute import OperatorSchedulePolicy
-from hidingface.crypto import (
+from isidore.compute import OperatorSchedulePolicy
+from isidore.crypto import (
     KeyPair,
     post_quantum_native_available,
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
-from hidingface.e2ee import (
+from isidore.e2ee import (
     EncryptedEnvelope,
     EncryptionError,
     HybridKemKeyPair,
@@ -47,7 +47,7 @@ from hidingface.e2ee import (
     seal_json,
     supported_kem_algorithms,
 )
-from hidingface.payments import (
+from isidore.payments import (
     DEFAULT_USDC_CONTRACTS,
     SUPPORTED_ASSETS,
     CryptoPaymentProof,
@@ -61,18 +61,18 @@ from hidingface.payments import (
     issue_invoice,
     verify_invoice_signature,
 )
-from hidingface.policy import PolicyRulepack, evaluate_manifest
-from hidingface.security import validate_peer_url
-from hidingface.sentinel import AntiSpySentinel
-from hidingface.store import ModelStore
-from hidingface.swarm import (
+from isidore.policy import PolicyRulepack, evaluate_manifest
+from isidore.security import validate_peer_url
+from isidore.sentinel import AntiSpySentinel
+from isidore.store import ModelStore
+from isidore.swarm import (
     MAX_HTTP_BODY_BYTES,
     MAX_HTTP_HEADER_BYTES,
     ComplianceDeniedError,
     SwarmError,
     _open_connection_with_optional_socks5,
 )
-from hidingface.types import (
+from isidore.types import (
     PROTOCOL_VERSION,
     SUPPORTED_SCHEMA_MAJOR,
     ComplianceAttestationToken,
@@ -273,7 +273,7 @@ async def _http_request(
         req_headers = {
             "Host": parsed.netloc,
             "Connection": "close",
-            "User-Agent": "HidingFace/1",
+            "User-Agent": "Isidore/1",
         }
         if body:
             req_headers["Content-Type"] = "application/json"
@@ -395,7 +395,7 @@ class InferenceNode:
             f"HTTP/1.1 {status} {reason}\r\n"
             "Content-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\n"
-            "X-HidingFace-Protocol: 1\r\n"
+            "X-Isidore-Protocol: 1\r\n"
             "X-Content-Type-Options: nosniff\r\n"
             "Cache-Control: no-store\r\n"
             "Connection: close\r\n"
@@ -459,7 +459,7 @@ class InferenceNode:
             verdict = self.sentinel.inspect_request(
                 client_source=client_source,
                 path=path,
-                pow_solution=headers.get("x-hidingface-pow-solution", "").strip(),
+                pow_solution=headers.get("x-isidore-pow-solution", "").strip(),
             )
             if not verdict.allowed:
                 payload: dict[str, Any] = {"error": verdict.error_code, "detail": verdict.reason}
@@ -557,7 +557,7 @@ class InferenceNode:
                         {"error": "NODE_PAUSED", "detail": sched_reason},
                     )
                     return
-                is_encrypted = headers.get("x-hidingface-encrypted", "").strip() == "1"
+                is_encrypted = headers.get("x-isidore-encrypted", "").strip() == "1"
                 reply_kem_pub = ""
                 reply_kem_alg = ""
                 if not is_encrypted and self.require_encrypted_requests:
@@ -567,7 +567,7 @@ class InferenceNode:
                         "Upgrade Required",
                         {
                             "error": "ENCRYPTION_REQUIRED",
-                            "detail": "Provider requires Hybrid PQ E2EE requests (X-HidingFace-Encrypted: 1).",
+                            "detail": "Provider requires Hybrid PQ E2EE requests (X-Isidore-Encrypted: 1).",
                             "kem_public_key_b64": self.kem_keypair.public_key_b64,
                             "kem_alg": self.kem_keypair.kem_alg,
                         },
@@ -581,7 +581,7 @@ class InferenceNode:
                         reply_kem_pub = str(raw_json["reply_kem_public_key_b64"])
                         reply_kem_alg = str(raw_json.get("reply_kem_alg", self.kem_keypair.kem_alg))
                         decrypted_req = open_json(
-                            env, self.kem_keypair, expected_aad=b"hidingface:infer:req:v1"
+                            env, self.kem_keypair, expected_aad=b"isidore:infer:req:v1"
                         )
                         req_obj = InferenceRequest.from_dict(decrypted_req)
                     else:
@@ -610,7 +610,7 @@ class InferenceNode:
 
                 token: ComplianceAttestationToken | None = None
                 if decision.attestation_required:
-                    raw_att = headers.get("x-hidingface-attestation", "").strip()
+                    raw_att = headers.get("x-isidore-attestation", "").strip()
                     if not raw_att:
                         self.stats["compliance_denials"] += 1
                         await self._send_json(
@@ -644,7 +644,7 @@ class InferenceNode:
                 payment_verified = False
                 invoice_id: str | None = None
                 if self.pricing is not None and not self.pricing.is_free:
-                    raw_proof = headers.get("x-hidingface-payment-proof", "").strip()
+                    raw_proof = headers.get("x-isidore-payment-proof", "").strip()
                     if not raw_proof:
                         inv = self._mint_and_store_invoice(manifest, req_obj.max_tokens)
                         await self._send_json(
@@ -723,7 +723,7 @@ class InferenceNode:
                         resp.to_dict(),
                         recipient_public_key_b64=reply_kem_pub,
                         recipient_kem_alg=reply_kem_alg,
-                        aad=b"hidingface:infer:resp:v1",
+                        aad=b"isidore:infer:resp:v1",
                     )
                     await self._send_json(writer, 200, "OK", {"encrypted": True, "envelope": resp_env.to_dict()})
                 else:
@@ -800,9 +800,9 @@ class InferenceClient:
     ) -> InferenceResponse:
         headers: dict[str, str] = {}
         if attestation is not None:
-            headers["X-HidingFace-Attestation"] = encode_token_header(attestation)
+            headers["X-Isidore-Attestation"] = encode_token_header(attestation)
         if payment_proof is not None:
-            headers["X-HidingFace-Payment-Proof"] = encode_payment_header(payment_proof)
+            headers["X-Isidore-Payment-Proof"] = encode_payment_header(payment_proof)
 
         reply_kp: HybridKemKeyPair | None = None
         if encrypted:
@@ -814,9 +814,9 @@ class InferenceClient:
                 request.to_dict(),
                 recipient_public_key_b64=prov_kem_pub,
                 recipient_kem_alg=prov_kem_alg,
-                aad=b"hidingface:infer:req:v1",
+                aad=b"isidore:infer:req:v1",
             )
-            headers["X-HidingFace-Encrypted"] = "1"
+            headers["X-Isidore-Encrypted"] = "1"
             payload = json.dumps(
                 {
                     "envelope": env.to_dict(),
@@ -866,7 +866,7 @@ class InferenceClient:
             dec = open_json(
                 EncryptedEnvelope.from_dict(resp_data["envelope"]),
                 reply_kp,
-                expected_aad=b"hidingface:infer:resp:v1",
+                expected_aad=b"isidore:infer:resp:v1",
             )
             dec["encrypted"] = True
             return InferenceResponse.from_dict(dec)

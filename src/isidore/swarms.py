@@ -1,7 +1,7 @@
 """Autonomous Encrypted Swarm Formation and Group-Key Coordination.
 
 Allows peers, Courage ARSI agents, compute slices, and seeders to dynamically
-form, join, coordinate, and dissolve encrypted swarms directly inside Hiding Face:
+form, join, coordinate, and dissolve encrypted swarms directly inside Isidore:
 
 - `seed_swarm`: multi-peer model/quant/LoRA seeding cluster
 - `inference_swarm`: distributed free or crypto-paid inference pool
@@ -29,9 +29,9 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from hidingface._io import atomic_write_text, file_lock
-from hidingface.crypto import canonical_json_bytes
-from hidingface.e2ee import (
+from isidore._io import atomic_write_text, file_lock
+from isidore.crypto import canonical_json_bytes
+from isidore.e2ee import (
     EncryptedEnvelope,
     EncryptionError,
     HybridKemKeyPair,
@@ -139,7 +139,7 @@ class SwarmCoordinator:
         group_key: bytes,
         members: dict[str, dict[str, Any]],
     ) -> dict[str, dict[str, str]]:
-        aad = f"hidingface:swarm:key:v1:{swarm_id}:{epoch}".encode("utf-8")
+        aad = f"isidore:swarm:key:v1:{swarm_id}:{epoch}".encode("utf-8")
         wrapped: dict[str, dict[str, str]] = {}
         for mid, mdata in members.items():
             env = seal_envelope(
@@ -204,7 +204,7 @@ class SwarmCoordinator:
         env_dict = epoch_map.get(member_id)
         if env_dict is None:
             raise EncryptionError(f"Member '{member_id}' has no wrapped group key for swarm '{swarm_id}' epoch {ep}.")
-        aad = f"hidingface:swarm:key:v1:{swarm_id}:{ep}".encode("utf-8")
+        aad = f"isidore:swarm:key:v1:{swarm_id}:{ep}".encode("utf-8")
         return open_envelope(EncryptedEnvelope.from_dict(env_dict), member_kem_keypair, expected_aad=aad)
 
     def unwrap_group_key(
@@ -236,7 +236,7 @@ class SwarmCoordinator:
             group_key = self._unwrap_group_key_from_record(sw, swarm_id, sponsor_id, sponsor_kem_keypair)
             ep = int(sw["epoch"])
             sw["members"][new_member.member_id] = new_member.to_dict()
-            aad = f"hidingface:swarm:key:v1:{swarm_id}:{ep}".encode("utf-8")
+            aad = f"isidore:swarm:key:v1:{swarm_id}:{ep}".encode("utf-8")
             env = seal_envelope(
                 group_key,
                 recipient_public_key_b64=new_member.kem_public_key_b64,
@@ -290,7 +290,7 @@ class SwarmCoordinator:
             group_key = self._unwrap_group_key_from_record(sw, swarm_id, sender_id, sender_kem_keypair, epoch=ep)
             msg_id = f"smsg_{secrets.token_hex(10)}"
             nonce = secrets.token_bytes(12)
-            aad = f"hidingface:swarm:msg:v1:{swarm_id}:{ep}:{sender_id}:{kind}".encode("utf-8")
+            aad = f"isidore:swarm:msg:v1:{swarm_id}:{ep}:{sender_id}:{kind}".encode("utf-8")
             ct = AESGCM(group_key).encrypt(nonce, canonical_json_bytes(payload), aad)
             msg = EncryptedSwarmMessage(
                 message_id=msg_id,
@@ -328,7 +328,7 @@ class SwarmCoordinator:
                     )
                 except EncryptionError:
                     continue  # Forward secrecy: departed/removed member cannot read newer epochs
-            aad = f"hidingface:swarm:msg:v1:{swarm_id}:{msg.epoch}:{msg.sender_id}:{msg.kind}".encode("utf-8")
+            aad = f"isidore:swarm:msg:v1:{swarm_id}:{msg.epoch}:{msg.sender_id}:{msg.kind}".encode("utf-8")
             try:
                 pt = AESGCM(key_cache[msg.epoch]).decrypt(
                     base64.b64decode(msg.nonce_b64),

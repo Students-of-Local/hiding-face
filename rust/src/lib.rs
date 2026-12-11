@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
 
-//! Memory-safe Rust core for Hiding Face Protocol v1.
+//! Memory-safe Rust core for Isidore Protocol v1.
 //!
 //! Enforces compile-time memory safety (`#![forbid(unsafe_code)]`, `#![deny(clippy::all)]`), fail-closed
 //! compliance policy evaluation and lattice composition, zero-PII attestation

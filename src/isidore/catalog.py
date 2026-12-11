@@ -26,10 +26,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from hidingface._io import atomic_write_text, file_lock
-from hidingface.crypto import DEFAULT_SIG_ALG, KeyPair, sign_payload, verify_payload
-from hidingface.security import validate_digest_hex
-from hidingface.types import ModelManifest
+from isidore._io import atomic_write_text, file_lock
+from isidore.crypto import DEFAULT_SIG_ALG, KeyPair, sign_payload, verify_payload
+from isidore.security import validate_digest_hex
+from isidore.types import ModelManifest
 
 PROMOTION_TRUST_THRESHOLD = 100
 MIN_INDEPENDENT_VERIFIERS = 3

@@ -3,7 +3,7 @@
 ## Reporting a Vulnerability
 
 Report security bugs privately using GitHub Security Advisories on
-`Students-of-Local/hiding-face`. Do not open a public issue for an
+`Students-of-Local/isidore`. Do not open a public issue for an
 unpatched vulnerability.
 
 Include a minimal reproduction script, the affected module and version,
@@ -12,7 +12,7 @@ and the security boundary bypassed. We target an initial response within
 
 ## Security Boundaries
 
-Hiding Face enforces five defense-in-depth invariants:
+Isidore enforces five defense-in-depth invariants:
 
 1. **Audited cryptography only.** Signatures use Ed25519 from the
    Python `cryptography` package. Chunk integrity and Merkle trees use
@@ -30,7 +30,7 @@ Hiding Face enforces five defense-in-depth invariants:
    reject any payload containing personal identity fields (`name`,
    `email`, `ssn`, `passport`, `address`, `ip_address`, and related
    keys). Receipts store only opaque salted commitments and issuer IDs.
-5. **Loopback-only local console.** `hidingface ui` binds exclusively to
+5. **Loopback-only local console.** `isidore ui` binds exclusively to
    loopback (`127.0.0.1`, `localhost`, or `::1`), loads zero external
    resources, and sets strict CSP, `X-Frame-Options: DENY`, and
    `X-Content-Type-Options: nosniff`.

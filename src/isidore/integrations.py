@@ -1,7 +1,7 @@
-"""Universal Integrations for Hiding Face.
+"""Universal Integrations for Isidore.
 
 Drop-in adapters so ANY existing AI app, SDK, IDE, agent harness, or Git repo
-can use Hiding Face's Merkle-verified models, Hybrid Post-Quantum E2EE P2P
+can use Isidore's Merkle-verified models, Hybrid Post-Quantum E2EE P2P
 inference, and decentralized CI with zero boilerplate:
 
 1. **OpenAI-Compatible Local Privacy Gateway (`LocalOpenAIGateway`):**
@@ -17,12 +17,12 @@ inference, and decentralized CI with zero boilerplate:
    model trust tier before assembling and returning a local path for PyTorch,
    llama.cpp, vLLM, Ollama, or MLX.
 
-3. **Native Model Context Protocol (MCP) Stdio Server (`HidingFaceMcpServer`):**
+3. **Native Model Context Protocol (MCP) Stdio Server (`IsidoreMcpServer`):**
    Zero-dependency JSON-RPC 2.0 MCP server (`initialize`, `tools/list`,
-   `tools/call`) so AI agents and IDEs plug directly into Hiding Face.
+   `tools/call`) so AI agents and IDEs plug directly into Isidore.
 
 4. **Git Hook Installer (`install_git_hook`):**
-   Installs a fast local pre-push / pre-commit hook running `hidf ci run`.
+   Installs a fast local pre-push / pre-commit hook running `isid ci run`.
 """
 
 from __future__ import annotations
@@ -36,23 +36,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
-from hidingface._io import atomic_write_text
-from hidingface.catalog import ModelTrustRegistry, ModelTrustTier, auto_group_manifests
-from hidingface.ci import UltrafastCIRunner
-from hidingface.compute import OperatorSchedulePolicy
-from hidingface.inference import (
+from isidore._io import atomic_write_text
+from isidore.catalog import ModelTrustRegistry, ModelTrustTier, auto_group_manifests
+from isidore.ci import UltrafastCIRunner
+from isidore.compute import OperatorSchedulePolicy
+from isidore.inference import (
     EchoTestBackend,
     InferenceBackend,
     InferenceClient,
     InferenceRequest,
 )
-from hidingface.payments import CryptoPaymentProof, InferenceInvoice
-from hidingface.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
-from hidingface.runtime import PiHarnessRuntime
-from hidingface.security import SecurityError
-from hidingface.store import ModelStore
-from hidingface.swarms import SwarmCoordinator
-from hidingface.types import ComplianceAttestationToken, ModelMetadata, TransferAction
+from isidore.payments import CryptoPaymentProof, InferenceInvoice
+from isidore.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
+from isidore.runtime import PiHarnessRuntime
+from isidore.security import SecurityError
+from isidore.store import ModelStore
+from isidore.swarms import SwarmCoordinator
+from isidore.types import ComplianceAttestationToken, ModelMetadata, TransferAction
 
 MAX_GATEWAY_HEADER_BYTES = 32 * 1024
 MAX_GATEWAY_BODY_BYTES = 16 * 1024 * 1024
@@ -136,10 +136,10 @@ def resolve_model(
 
 
 class LocalOpenAIGateway:
-    """Drop-in OpenAI-compatible HTTP gateway backed by Hiding Face E2EE P2P & local models.
+    """Drop-in OpenAI-compatible HTTP gateway backed by Isidore E2EE P2P & local models.
 
     Point any OpenAI-compatible tool (`OPENAI_BASE_URL=http://127.0.0.1:8787/v1`)
-    here to transparently run prompts over Hiding Face's Hybrid Post-Quantum
+    here to transparently run prompts over Isidore's Hybrid Post-Quantum
     E2EE (`x25519+ml-kem-768`) P2P inference mesh or verified local runtime.
     """
 
@@ -197,7 +197,7 @@ class LocalOpenAIGateway:
             f"HTTP/1.1 {status} {reason}\r\n"
             "Content-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\n"
-            "X-HidingFace-Gateway: openai-compat-v1\r\n"
+            "X-Isidore-Gateway: openai-compat-v1\r\n"
             "X-Content-Type-Options: nosniff\r\n"
             "Cache-Control: no-store\r\n"
             "Connection: close\r\n\r\n"
@@ -290,7 +290,7 @@ class LocalOpenAIGateway:
                     "OK",
                     {
                         "status": "ok",
-                        "gateway": "hidingface-openai-compat",
+                        "gateway": "isidore-openai-compat",
                         "remote_provider_url": self.remote_provider_url,
                         "e2ee_default": self.encrypt_remote,
                         "zero_pii_logging": True,
@@ -304,7 +304,7 @@ class LocalOpenAIGateway:
                         "id": m.metadata.model_id,
                         "object": "model",
                         "created": m.created_at,
-                        "owned_by": "hiding-face-local",
+                        "owned_by": "isidore-local",
                         "merkle_root": m.merkle_root,
                     }
                     for m in self.store.list_manifests()
@@ -386,7 +386,7 @@ class LocalOpenAIGateway:
                                 "completion_tokens": ct_toks,
                                 "total_tokens": pt_toks + ct_toks,
                             },
-                            "hidingface": {"e2ee_protected": used_e2ee, "zero_pii_logging": True},
+                            "isidore": {"e2ee_protected": used_e2ee, "zero_pii_logging": True},
                         },
                     )
                 else:
@@ -406,7 +406,7 @@ class LocalOpenAIGateway:
                                 "completion_tokens": ct_toks,
                                 "total_tokens": pt_toks + ct_toks,
                             },
-                            "hidingface": {"e2ee_protected": used_e2ee, "zero_pii_logging": True},
+                            "isidore": {"e2ee_protected": used_e2ee, "zero_pii_logging": True},
                         },
                     )
                 return
@@ -420,7 +420,7 @@ class LocalOpenAIGateway:
                 pass
 
 
-class HidingFaceMcpServer:
+class IsidoreMcpServer:
     """Zero-dependency Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
 
     Lets any MCP-compatible AI agent or IDE (Antigravity, T3 Code, Claude
@@ -438,12 +438,12 @@ class HidingFaceMcpServer:
     def tool_definitions(self) -> list[dict[str, Any]]:
         return [
             {
-                "name": "hidingface_catalog",
+                "name": "isidore_catalog",
                 "description": "List locally stored models auto-grouped by family/quant and sectioned by trust tier (verified vs untrusted custom).",
                 "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             },
             {
-                "name": "hidingface_verify_model",
+                "name": "isidore_verify_model",
                 "description": "Cryptographically verify a local model manifest signature, Merkle root, and chunk hashes.",
                 "inputSchema": {
                     "type": "object",
@@ -452,7 +452,7 @@ class HidingFaceMcpServer:
                 },
             },
             {
-                "name": "hidingface_policy_check",
+                "name": "isidore_policy_check",
                 "description": "Evaluate model metadata against TRACE Act, EU AI Act, or composed policy rulepacks.",
                 "inputSchema": {
                     "type": "object",
@@ -466,7 +466,7 @@ class HidingFaceMcpServer:
                 },
             },
             {
-                "name": "hidingface_schedule",
+                "name": "isidore_schedule",
                 "description": "Inspect, pause, or resume opportunistic local device seeding/inference/training/CI participation.",
                 "inputSchema": {
                     "type": "object",
@@ -474,13 +474,13 @@ class HidingFaceMcpServer:
                 },
             },
             {
-                "name": "hidingface_swarms",
+                "name": "isidore_swarms",
                 "description": "List locally tracked E2EE seed, inference, and agent swarms.",
                 "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             },
             {
-                "name": "hidingface_ci_run",
-                "description": "Run Hiding Face's ultrafast decentralized CI Stage 0 malware gate, non-vacuous test AST audit, hygiene, and amorphous fuzzing.",
+                "name": "isidore_ci_run",
+                "description": "Run Isidore's ultrafast decentralized CI Stage 0 malware gate, non-vacuous test AST audit, hygiene, and amorphous fuzzing.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -492,11 +492,11 @@ class HidingFaceMcpServer:
         ]
 
     def _call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        if name == "hidingface_catalog":
+        if name == "isidore_catalog":
             trust = ModelTrustRegistry(self.store.state_dir / "model_trust.json")
             return auto_group_manifests(self.store.list_manifests(), trust)
 
-        if name == "hidingface_verify_model":
+        if name == "isidore_verify_model":
             ref = str(arguments["ref"])
             manifest = self.store.get_manifest(ref)
             ok, errs = self.store.verify_manifest(manifest, check_chunks_present=True)
@@ -507,7 +507,7 @@ class HidingFaceMcpServer:
                 "errors": errs,
             }
 
-        if name == "hidingface_policy_check":
+        if name == "isidore_policy_check":
             pol = load_policy(str(arguments.get("policy", DEFAULT_POLICY_NAME)))
             meta = ModelMetadata(
                 model_id=str(arguments["model_id"]),
@@ -516,7 +516,7 @@ class HidingFaceMcpServer:
                 origin_country=str(arguments["origin_country"]),
                 parameters_billions=float(arguments["parameters_billions"]),
             )
-            from hidingface.policy import evaluate_metadata
+            from isidore.policy import evaluate_metadata
 
             dec = evaluate_metadata(meta, pol, TransferAction.DOWNLOAD)
             return {
@@ -527,7 +527,7 @@ class HidingFaceMcpServer:
                 "reasons": list(dec.reasons),
             }
 
-        if name == "hidingface_schedule":
+        if name == "isidore_schedule":
             sched_path = self.store.state_dir / "schedule.json"
             cur = OperatorSchedulePolicy.load(sched_path)
             action = str(arguments.get("action", "show")).lower()
@@ -539,11 +539,11 @@ class HidingFaceMcpServer:
                 cur.save(sched_path)
             return cur.to_dict()
 
-        if name == "hidingface_swarms":
+        if name == "isidore_swarms":
             coord = SwarmCoordinator(self.store.state_dir / "swarms.json")
             return {"swarms": coord.list_swarms(), "e2ee_protected": True}
 
-        if name == "hidingface_ci_run":
+        if name == "isidore_ci_run":
             iters = max(1, min(32, int(arguments.get("iterations", 4))))
             inc_py = bool(arguments.get("include_python_tests", False))
             runner = UltrafastCIRunner(self.repo_root, cache_dir=self.store.state_dir / "ci_cas")
@@ -572,7 +572,7 @@ class HidingFaceMcpServer:
                 "result": {
                     "protocolVersion": self.PROTOCOL_VERSION,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "hiding-face", "version": "0.8.0"},
+                    "serverInfo": {"name": "isidore", "version": "0.8.0"},
                 },
             }
 
@@ -634,7 +634,7 @@ class HidingFaceMcpServer:
 
 
 def install_git_hook(repo_root: Path, hook: str = "pre-push", iterations: int = 8) -> Path:
-    """Install a local Git hook running Hiding Face's ultrafast decentralized CI gate."""
+    """Install a local Git hook running Isidore's ultrafast decentralized CI gate."""
     if hook not in ("pre-push", "pre-commit"):
         raise SecurityError(f"Unsupported git hook '{hook}': choose 'pre-push' or 'pre-commit'.")
     git_dir = repo_root.expanduser().resolve() / ".git"
@@ -644,8 +644,8 @@ def install_git_hook(repo_root: Path, hook: str = "pre-push", iterations: int = 
     script = (
         "#!/usr/bin/env sh\n"
         "set -eu\n"
-        "# Installed by Hiding Face (hidf hooks install)\n"
-        f"exec hidf ci run --repo . --iterations {max(1, int(iterations))}\n"
+        "# Installed by Isidore (isid hooks install)\n"
+        f"exec isid ci run --repo . --iterations {max(1, int(iterations))}\n"
     )
     atomic_write_text(hook_path, script)
     hook_path.chmod(0o755)

@@ -2,7 +2,7 @@
 
 Static unit tests can be studied and bypassed by attackers crafting edge cases
 between fixed fixtures. This module generates fresh, CSPRNG-seeded polymorphic
-attack mutations on EVERY run (reproducible via `HIDINGFACE_FUZZ_SEED=<hex>`)
+attack mutations on EVERY run (reproducible via `ISIDORE_FUZZ_SEED=<hex>`)
 across 8 invariant families:
 
 1. Mutated polyglot binary malware (ELF/PE/Mach-O/WASM/pickle/ZIP spliced into
@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hidingface.attestation import AttestationError, LocalEd25519IAP, TrustedIssuerRegistry, verify_attestation_token
-from hidingface.crypto import (
+from isidore.attestation import AttestationError, LocalEd25519IAP, TrustedIssuerRegistry, verify_attestation_token
+from isidore.crypto import (
     HYBRID_PQ_SIG_ALG,
     KeyPair,
     UnsupportedAlgorithmError,
@@ -37,17 +37,17 @@ from hidingface.crypto import (
     sign_payload,
     verify_payload,
 )
-from hidingface.reputation import (
+from isidore.reputation import (
     PseudonymLeaderboard,
     ReputationError,
     SeederIdentity,
     TrustNotary,
     change_mask,
 )
-from hidingface.scanner import FORBIDDEN_EXECUTABLE_MAGICS, scan_artifact_deep
-from hidingface.security import SecurityError, sanitize_relative_path, validate_peer_url
-from hidingface.sentinel import HONEYPOT_TRAP_PATHS, AntiSpySentinel, solve_pow_challenge
-from hidingface.types import AssuranceLevel, ComplianceAttestationToken, ModelManifest, TransferAction, UnsupportedSchemaError
+from isidore.scanner import FORBIDDEN_EXECUTABLE_MAGICS, scan_artifact_deep
+from isidore.security import SecurityError, sanitize_relative_path, validate_peer_url
+from isidore.sentinel import HONEYPOT_TRAP_PATHS, AntiSpySentinel, solve_pow_challenge
+from isidore.types import AssuranceLevel, ComplianceAttestationToken, ModelManifest, TransferAction, UnsupportedSchemaError
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ class AmorphousSecurityGate:
     """Polymorphic adversarial invariant gate that mutates its attack surface every run."""
 
     def __init__(self, seed_hex: str | None = None) -> None:
-        env_seed = os.environ.get("HIDINGFACE_FUZZ_SEED", "").strip()
+        env_seed = os.environ.get("ISIDORE_FUZZ_SEED", "").strip()
         self.seed_hex = seed_hex or env_seed or secrets.token_hex(16)
         self.rng = random.Random(int(self.seed_hex, 16))
 

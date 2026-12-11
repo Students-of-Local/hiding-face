@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from hidingface.policy import evaluate_metadata, list_bundled_policies, load_policy
-from hidingface.types import AssuranceLevel, ComplianceTier, ModelMetadata, TransferAction
+from isidore.policy import evaluate_metadata, list_bundled_policies, load_policy
+from isidore.types import AssuranceLevel, ComplianceTier, ModelMetadata, TransferAction
 
 
 def test_bundled_policies_load_cleanly() -> None:

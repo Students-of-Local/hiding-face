@@ -1,8 +1,8 @@
-"""Direct Train-and-Publish Pipeline with Verifiable Provenance for Hiding Face.
+"""Direct Train-and-Publish Pipeline with Verifiable Provenance for Isidore.
 
 Lets developers train, fine-tune, or quantize local models (PyTorch, MLX,
 llama.cpp, LoRA) and publish safe checkpoints directly into a local
-content-addressed Hiding Face store ready for P2P seeding and paid inference:
+content-addressed Isidore store ready for P2P seeding and paid inference:
 
 1. Runs fail-closed deep malware, polyglot, SSTI, and container validation
    (`scan_artifact_deep`) on every file in the checkpoint.
@@ -21,14 +21,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hidingface.catalog import ModelTrustRegistry
-from hidingface.crypto import DEFAULT_HASH_ALG, KeyPair, canonical_json_bytes, sha256_hex
-from hidingface.inference import InferenceBackend
-from hidingface.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
-from hidingface.scanner import BehavioralTrojanProbe, MalwareScanReport, TrojanProbeReport, scan_artifact_deep
-from hidingface.security import SecurityError, validate_digest_hex
-from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore
-from hidingface.types import ModelManifest, ModelMetadata, PolicyDecision, TransferAction
+from isidore.catalog import ModelTrustRegistry
+from isidore.crypto import DEFAULT_HASH_ALG, KeyPair, canonical_json_bytes, sha256_hex
+from isidore.inference import InferenceBackend
+from isidore.policy import DEFAULT_POLICY_NAME, PolicyRulepack, evaluate_manifest, load_policy
+from isidore.scanner import BehavioralTrojanProbe, MalwareScanReport, TrojanProbeReport, scan_artifact_deep
+from isidore.security import SecurityError, validate_digest_hex
+from isidore.store import DEFAULT_CHUNK_SIZE, ModelStore
+from isidore.types import ModelManifest, ModelMetadata, PolicyDecision, TransferAction
 
 
 @dataclass(frozen=True)
@@ -113,7 +113,7 @@ class PublishCheckpointResult:
 
 
 class TrainingPublisher:
-    """Publish freshly trained or fine-tuned checkpoints directly into Hiding Face."""
+    """Publish freshly trained or fine-tuned checkpoints directly into Isidore."""
 
     def __init__(
         self,

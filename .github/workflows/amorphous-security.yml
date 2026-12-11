@@ -21,9 +21,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install Hiding Face
+      - name: Install Isidore
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Run 150-iteration polymorphic amorphous adversarial audit (fresh CSPRNG seed)
-        run: hidf security-audit --iterations 150
+        run: isid security-audit --iterations 150

@@ -1,4 +1,4 @@
-"""Local protocol workbench UI for Hiding Face (127.0.0.1 only, zero external assets).
+"""Local protocol workbench UI for Isidore (127.0.0.1 only, zero external assets).
 
 Distinct obsidian-and-parchment local console for inspecting the operator's own
 local node, running live TRACE Act policy simulations, generating EIP-681
@@ -13,17 +13,17 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from hidingface.arsi import ArsiTaskBoard
-from hidingface.attestation import ReceiptLedger, TrustedIssuerRegistry
-from hidingface.catalog import ModelTrustRegistry, detect_quant_tag
-from hidingface.compute import ComputeMeshRegistry
-from hidingface.crypto import (
+from isidore.arsi import ArsiTaskBoard
+from isidore.attestation import ReceiptLedger, TrustedIssuerRegistry
+from isidore.catalog import ModelTrustRegistry, detect_quant_tag
+from isidore.compute import ComputeMeshRegistry
+from isidore.crypto import (
     post_quantum_native_available,
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
-from hidingface.payments import DEFAULT_USDC_CONTRACTS, PricingSchedule
-from hidingface.policy import (
+from isidore.payments import DEFAULT_USDC_CONTRACTS, PricingSchedule
+from isidore.policy import (
     DEFAULT_POLICY_NAME,
     PolicyRulepack,
     evaluate_manifest,
@@ -31,28 +31,23 @@ from hidingface.policy import (
     list_bundled_policies,
     load_policy,
 )
-from hidingface.reputation import PseudonymLeaderboard
-from hidingface.store import ModelStore
-from hidingface.types import ModelMetadata, TransferAction
-from hidingface.vcs import HidingFaceVCS
+from isidore.reputation import PseudonymLeaderboard
+from isidore.store import ModelStore
+from isidore.types import ModelMetadata, TransferAction
+from isidore.vcs import IsidoreVCS
 
 DONATION_EVM_ADDRESS = "0x243eeB1ae280044bcAA675185f1907477dfFd6a5"
 
 INLINE_LOGO_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="38" height="38" '
-    'role="img" aria-label="Hiding Face logo">'
-    '<ellipse cx="128" cy="129" rx="93" ry="98" fill="#F5C542" stroke="#161B26" stroke-width="13"/>'
-    '<path fill="none" stroke="#161B26" stroke-width="11" stroke-linecap="round" d="M96 184C112 197 146 196 164 180"/>'
-    '<path fill="none" stroke="#161B26" stroke-width="6.5" stroke-linecap="round" d="M138 100L158 96"/>'
-    '<ellipse cx="149" cy="119" rx="10" ry="11.5" fill="#161B26"/>'
-    '<circle cx="146" cy="115" r="3.5" fill="#FFFFFF"/>'
-    '<path d="M37 172C23 158 22 142 34 129L43 114C50 104 62 113 55 123L48 132L80 99C87 91 98 102 90 109L64 135'
-    'L95 105C102 97 112 106 104 114L74 145L101 117C109 110 118 119 111 127L82 156L103 134C111 127 119 135 112 143'
-    'L80 175C67 187 51 187 37 172Z '
-    'M219 172C233 158 234 142 222 129L214 115C207 105 195 114 202 124L208 132L182 95C175 87 163 95 170 103'
-    'L192 133L168 100C161 91 150 100 157 108L186 143C189 148 186 152 180 152L143 135C133 132 128 145 137 148'
-    'L177 161L145 152C135 148 131 160 140 164L176 177C192 185 207 184 219 172Z" '
-    'fill="#F5C542" stroke="#161B26" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>'
+    'role="img" aria-label="Isidore logo: St. Isidore golden halo, vellum bishop miter with cross, and open codex">'
+    '<circle cx="128" cy="128" r="122" fill="#141C2E"/>'
+    '<circle cx="128" cy="128" r="112" fill="none" stroke="#EAB338" stroke-width="8"/>'
+    '<path fill="none" stroke="#EAB338" stroke-width="11" stroke-linecap="butt" d="M61 130A70 70 0 1 1 195 130"/>'
+    '<path fill="#FAF6EC" d="M128 54C102 69 84 96 86 138H170C172 96 154 69 128 54Z"/>'
+    '<path fill="#141C2E" d="M122 76H134V97H150V109H134V128H122V109H106V97H122Z"/>'
+    '<rect x="86" y="138" width="84" height="10" fill="#EAB338"/>'
+    '<path fill="#FAF6EC" d="M56 158L120 172V212L56 198Z M200 158L136 172V212L200 198Z"/>'
     "</svg>"
 )
 
@@ -64,18 +59,18 @@ def _render_html() -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<title>Hiding Face Local Protocol Workbench</title>
+<title>Isidore Local Protocol Workbench</title>
 <style>
   :root {{
-    --bg: #F3EFE6;
+    --bg: #F4F1EA;
     --surface: #FCFBF8;
-    --ink: #161B26;
-    --muted: #50596B;
+    --ink: #141C2E;
+    --muted: #4E586B;
     --border: #D6D0C2;
-    --gold: #F5C542;
+    --gold: #EAB338;
     --gold-ink: #8A5A00;
-    --obsidian: #161B26;
-    --obsidian-line: #283145;
+    --obsidian: #141C2E;
+    --obsidian-line: #26324B;
     --dark-ink: #F5F7FA;
     --dark-muted: #A9B4C7;
     --ok: #15663C;
@@ -384,7 +379,7 @@ def _render_html() -> str:
   <div class="container header-inner">
     <a class="brand" href="#top">
       {INLINE_LOGO_SVG}
-      <span>Hiding Face</span>
+      <span>Isidore</span>
     </a>
     <nav role="tablist" aria-label="Workbench sections">
       <button class="nav-tab" role="tab" id="tab-models" aria-selected="true" aria-controls="panel-models">Node</button>
@@ -401,7 +396,7 @@ def _render_html() -> str:
     <div class="container hero-grid">
       <div>
         <h1>Local-first P2P protocol. Zero hosted models.</h1>
-        <p class="lead">Hiding Face is self-hosted open-source software running strictly on your machine. Verify Merkle artifacts, classify against adaptive TRACE rulepacks, and settle peer inference directly via EIP-681 crypto with zero PII.</p>
+        <p class="lead">Isidore is self-hosted open-source software running strictly on your machine. Verify Merkle artifacts, classify against adaptive TRACE rulepacks, and settle peer inference directly via EIP-681 crypto with zero PII.</p>
         <div class="hero-actions">
           <button class="btn-primary" id="btn-open-policy" type="button">Test policy rulepack</button>
           <button class="btn-secondary" id="btn-open-quote" type="button">Build 402 wallet quote</button>
@@ -434,7 +429,7 @@ def _render_html() -> str:
     <div class="container">
       <div class="card">
         <h2>Operator local store (127.0.0.1 only)</h2>
-        <p class="subnote">Shows only SHA-256 Merkle manifests indexed on this computer. Hiding Face operates no central hub and hosts zero weights.</p>
+        <p class="subnote">Shows only SHA-256 Merkle manifests indexed on this computer. Isidore operates no central hub and hosts zero weights.</p>
         <div id="models-content"><p class="empty">Loading local store...</p></div>
       </div>
     </div>
@@ -561,7 +556,7 @@ def _render_html() -> str:
   <section class="dark-band">
     <div class="container dark-inner">
       <h2>Extensible software protocol, zero central infrastructure</h2>
-      <p>Hiding Face publishes open-source Python code only. Operators control their own hardware, policy files, inference backends, and EVM settlement keys.</p>
+      <p>Isidore publishes open-source Python code only. Operators control their own hardware, policy files, inference backends, and EVM settlement keys.</p>
       <div class="arch-grid">
         <div class="arch-item">
           <h3>Merkle &amp; post-quantum crypto</h3>
@@ -578,7 +573,7 @@ def _render_html() -> str:
       </div>
       <div class="donate-row" aria-label="Voluntary donations for framework legal maintenance">
         <div>
-          <p style="margin: 0 0 4px;">Voluntary donations strictly for legal maintenance and open-source upkeep of the Hiding Face framework (no hosted models or services; ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
+          <p style="margin: 0 0 4px;">Voluntary donations strictly for legal maintenance and open-source upkeep of the Isidore framework (no hosted models or services; ETH, USDC, Base, Arbitrum, Optimism, Polygon)</p>
           <span class="donate-addr" id="donate-addr">{DONATION_EVM_ADDRESS}</span>
         </div>
         <div class="hero-actions">
@@ -586,7 +581,7 @@ def _render_html() -> str:
           <a class="btn-dark-outline" href="ethereum:{DONATION_EVM_ADDRESS}">Open in wallet</a>
         </div>
       </div>
-      <p class="legal-note">Independent open-source project by Students of Local (MIT License). Hiding Face hosts zero models, collects zero telemetry, and is not affiliated with, endorsed by, or sponsored by Hugging Face, Inc. or any third party.</p>
+      <p class="legal-note">Independent open-source software framework by Students of Local (MIT License). Isidore publishes software only, operates no hosted infrastructure, hosts zero models, collects zero telemetry, and is not affiliated with any third-party AI hub or wallet provider.</p>
     </div>
   </section>
 </main>
@@ -649,7 +644,7 @@ async function loadOverview() {{
 
   const mBox = document.getElementById('models-content');
   if (data.models.length === 0) {{
-    mBox.innerHTML = '<p class="empty">No local manifests indexed on this machine yet. Index a local safe file with <code>hidingface publish ./artifact.gguf --id local/demo --origin US --params 7</code>.</p>';
+    mBox.innerHTML = '<p class="empty">No local manifests indexed on this machine yet. Index a local safe file with <code>isidore publish ./artifact.gguf --id local/demo --origin US --params 7</code>.</p>';
   }} else {{
     const rows = data.models.map(m => `
       <tr>
@@ -761,7 +756,7 @@ loadOverview();
 
 
 class LocalConsoleServer:
-    """Thread-safe local HTTP server for the Hiding Face workbench (127.0.0.1 only)."""
+    """Thread-safe local HTTP server for the Isidore workbench (127.0.0.1 only)."""
 
     def __init__(
         self,
@@ -788,7 +783,7 @@ class LocalConsoleServer:
         registry = TrustedIssuerRegistry.load(self.store.state_dir / "trusted_issuers.json")
         ledger = ReceiptLedger(self.store.state_dir / "receipts.jsonl")
         valid_chain, chain_msg = ledger.verify_chain()
-        vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+        vcs = IsidoreVCS(self.store.state_dir / "vcs")
         mesh_reg = ComputeMeshRegistry(self.store.state_dir / "compute_mesh.json")
         arsi_board = ArsiTaskBoard(self.store.state_dir / "arsi_tasks.json")
         lb = PseudonymLeaderboard(self.store.state_dir / "leaderboard.json")

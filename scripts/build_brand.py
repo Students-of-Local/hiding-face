@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
-"""Programmatic studio-grade brand generator and verifier for Hiding Face.
+"""Programmatic brand generator and verifier for Isidore.
 
-Constructs each hand as ONE continuous, closed cubic Bezier contour in local
-coordinates and rotates it smoothly into place around the cheek pivot:
-- Zero boxy palm elbows or detached thumb bumps
-- Exact uniform finger widths with semicircular Bezier tips
-- Natural rounded palm heel flowing continuously into the thumb and pinky
-- Clean V-parting between upper and lower finger pairs on the peeking hand
+Named for St. Isidore of Seville (Archbishop, Doctor of the Church, author of
+the Etymologiae, and patron saint of the Internet, programmers, and open
+knowledge).
 
-Pure flat vector SVG primitives only: zero filters, zero gradients, zero <text>.
+Geometry:
+- Circular liturgical seal in deep sapphire-obsidian (#141C2E) framed by an
+  illuminated-gold rim (#EAB338) and outer dark keyline for >= 4.5:1 contrast
+  on both light (#FFFFFF) and dark (#0E1116) grounds.
+- Inside: St. Isidore's iconic silhouette — an unbroken circular golden
+  Saint's Halo (nimbus) crowning a crisp pointed vellum Bishop's Miter inlaid
+  with a bold Latin Cross, rising above the two angled pages of his open Codex.
+- Pure flat vector SVG primitives only: zero filters, zero gradients, zero <text>.
 """
 
 from __future__ import annotations
 
 import math
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -23,12 +29,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BRAND_DIR = ROOT / "assets" / "brand"
 SCRATCH_DIR = ROOT / ".brand-proof"
 
-# Distinct Hiding Face palette: warm craft gold + deep obsidian ink contour (clearly distinct from HF orange/yellow)
-GOLD = "#F5C542"
-CREAM_HIGHLIGHT = "#FFF8E1"
-INK = "#161B26"
-HAND_FILL = "#F5C542"
-SLATE_ACCENT = "#2D3748"
+# Liturgical manuscript palette: deep sapphire-obsidian, illuminated gold, warm vellum
+NAVY = "#141C2E"
+GOLD = "#EAB338"
+VELLUM = "#FAF6EC"
 PAPER = "#FFFFFF"
 DARK_BG = "#0E1116"
 SLATE_MUTED = "#A7B2C4"
@@ -48,170 +52,82 @@ FORBIDDEN_PATTERNS = [
 ]
 
 
-def _pt(ox: float, oy: float, lx: float, ly: float, deg: float, mirror_x: bool = False, scale: float = 1.0) -> str:
-    lx *= scale
-    ly *= scale
-    if mirror_x:
-        lx = -lx
-    rad = math.radians(deg)
-    rx = lx * math.cos(rad) - ly * math.sin(rad)
-    ry = lx * math.sin(rad) + ly * math.cos(rad)
-    return f"{round(ox + rx)} {round(oy + ry)}"
-
-
-def _transform_path(
-    cmds: list[tuple[str, list[tuple[float, float]]]],
-    ox: float,
-    oy: float,
-    deg: float,
-    mirror_x: bool = False,
-    scale: float = 1.0,
-) -> str:
-    out: list[str] = []
-    for op, pts in cmds:
-        if op == "Z":
-            out.append("Z")
-        else:
-            coords = " ".join(_pt(ox, oy, x, y, deg, mirror_x, scale) for x, y in pts)
-            out.append(f"{op}{coords}")
-    return "".join(out)
-
-
-def _closed_hand_cmds() -> list[tuple[str, list[tuple[float, float]]]]:
-    """Single continuous closed Bezier path for a cozy 5-digit cartoon hand.
-
-    Local frame: heel at y=+29, fingers pointing along -Y, thumb on -X side.
-    Every finger is 12.5 units wide with smooth semicircular rounded tips and
-    clean interior valleys forming natural finger creases.
-    """
-    return [
-        # Start at bottom-center of smooth rounded palm heel
-        ("M", [(0, 29)]),
-        # Smooth outer heel curve rising seamlessly into the thumb (zero wrist bump)
-        ("C", [(-18, 29), (-29, 19), (-30, 3)]),
-        ("L", [(-34, -13)]),
-        ("C", [(-36, -24), (-22, -26), (-20, -15)]),
-        ("L", [(-19, -4)]),
-        # Index finger (x = -19 .. -6.5)
-        ("L", [(-20, -47)]),
-        ("C", [(-20, -57), (-6.5, -57), (-6.5, -47)]),
-        ("L", [(-6.5, -13)]),
-        # Middle finger (x = -6.5 .. +6)
-        ("L", [(-6.5, -53)]),
-        ("C", [(-6.5, -63), (6, -63), (6, -53)]),
-        ("L", [(6, -13)]),
-        # Ring finger (x = +6 .. +18.5)
-        ("L", [(6, -49)]),
-        ("C", [(6, -59), (18.5, -59), (18.5, -49)]),
-        ("L", [(18.5, -11)]),
-        # Pinky finger (x = +18.5 .. +30)
-        ("L", [(18.5, -39)]),
-        ("C", [(18.5, -49), (30, -49), (30, -39)]),
-        ("L", [(30, 3)]),
-        # Smooth rounded lower-right heel back to bottom-center
-        ("C", [(30, 19), (19, 29), (0, 29)]),
-        ("Z", []),
-    ]
-
-
-def _peeking_hand_cmds() -> list[tuple[str, list[tuple[float, float]]]]:
-    """Single continuous closed Bezier path for a natural peeking hand.
-
-    Same cozy hand proportions as _closed_hand_cmds() (zero crab-claw bend):
-    index and middle stay softly upward (-8 deg), ring and pinky fan gently
-    downward (+14 deg) with natural shorter pinky length, creating an organic
-    peeking gap centered cleanly over the eye without clipping the smile.
-    """
-    return [
-        # Bottom-center of smooth rounded palm heel
-        ("M", [(0, 29)]),
-        # Smooth outer heel curve into natural thumb
-        ("C", [(-18, 29), (-29, 19), (-30, 3)]),
-        ("L", [(-34, -12)]),
-        ("C", [(-36, -23), (-22, -25), (-20, -14)]),
-        ("L", [(-19, -4)]),
-        # Upper pair: Index finger tilted gently -10 deg
-        ("L", [(-26, -46)]),
-        ("C", [(-27, -56), (-14, -58), (-13, -48)]),
-        ("L", [(-8, -14)]),
-        # Upper pair: Middle finger parallel beside index
-        ("L", [(-14, -52)]),
-        ("C", [(-15, -62), (-2, -64), (-1, -54)]),
-        # Clean, natural rounded finger web between middle and ring fingers
-        ("L", [(3, -12)]),
-        ("C", [(4, -7), (9, -6), (12, -10)]),
-        # Lower pair: Ring finger fanned gently +16 deg (natural human hand spread)
-        ("L", [(26, -45)]),
-        ("C", [(30, -54), (42, -49), (38, -40)]),
-        ("L", [(20, -6)]),
-        # Lower pair: Pinky finger naturally shorter beside ring finger
-        ("L", [(35, -33)]),
-        ("C", [(39, -42), (50, -37), (46, -28)]),
-        ("L", [(31, 4)]),
-        # Smooth rounded lower heel returning seamlessly to bottom-center
-        ("C", [(26, 20), (16, 29), (0, 29)]),
-        ("Z", []),
-    ]
+def _arc_path(cx: float, cy: float, r: float, start_deg: float, end_deg: float) -> str:
+    """SVG circular arc from start_deg to end_deg (0 deg = +X, 90 deg = +Y)."""
+    a1 = math.radians(start_deg)
+    a2 = math.radians(end_deg)
+    x1 = round(cx + r * math.cos(a1))
+    y1 = round(cy + r * math.sin(a1))
+    x2 = round(cx + r * math.cos(a2))
+    y2 = round(cy + r * math.sin(a2))
+    large = 1 if abs(end_deg - start_deg) > 180 else 0
+    sweep = 1 if end_deg > start_deg else 0
+    return f"M{x1} {y1}A{round(r)} {round(r)} 0 {large} {sweep} {x2} {y2}"
 
 
 def build_primary_svg() -> str:
-    """Distinct Hiding Face brand mark on a 256x256 integer grid (< 2 KB).
+    """Primary St. Isidore seal on a 256x256 integer grid (<= 2 KB).
 
-    Clearly distinct from Hugging Face: rounded-squircle badge silhouette,
-    deep obsidian ink contours (#161B26), zero blush dots, a cool sly closed
-    smirk (no open red-tongue grin), and our smooth single-contour diagonal
-    hands with one sharp eye peeking playfully through the parted fingers.
+    Three cleanly separated iconographic elements:
+    1. Continuous golden Saint's Halo (nimbus) crowning the silhouette
+    2. Pointed vellum Bishop's Miter with an inlaid gold Latin Cross
+    3. Symmetric open Codex leaves below with a crisp negative-space spine
     """
-    left_hand = _transform_path(_closed_hand_cmds(), ox=59, oy=150, deg=45.0, mirror_x=False, scale=1.08)
-    right_hand = _transform_path(_peeking_hand_cmds(), ox=197, oy=150, deg=-45.0, mirror_x=True, scale=1.08)
+    # Continuous saint's halo arch framing the miter from left shoulder around top to right shoulder
+    halo_arc = _arc_path(128, 108, 70, 162, 378)
 
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
         'width="256" height="256" role="img" '
-        'aria-label="Hiding Face logo: obsidian-outlined gold squircle face with a sly smirk hiding behind two diagonal hands with one peeking eye">'
-        # Distinct soft organic oval silhouette with crisp obsidian ink contour (neither HF orange circle nor boxy Lego head)
-        f'<ellipse cx="128" cy="129" rx="93" ry="98" fill="{GOLD}" stroke="{INK}" stroke-width="13"/>'
-        # Cool, confident closed sly smirk (distinct from wide open grin; zero red tongue or blush)
-        f'<path fill="none" stroke="{INK}" stroke-width="11" stroke-linecap="round" '
-        'd="M96 184C112 197 146 196 164 180"/>'
-        # Playful angled peeking eye + subtle brow centered cleanly in right hand's V-gap
-        f'<path fill="none" stroke="{INK}" stroke-width="6.5" stroke-linecap="round" d="M138 100L158 96"/>'
-        f'<ellipse cx="149" cy="119" rx="10" ry="11.5" fill="{INK}"/>'
-        f'<circle cx="146" cy="115" r="3.5" fill="{PAPER}"/>'
-        # Single-contour smooth Bezier diagonal hands with obsidian ink contour
-        f'<path d="{left_hand} {right_hand}" fill="{HAND_FILL}" stroke="{INK}" '
-        'stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        'aria-label="Isidore logo: circular navy seal featuring St. Isidore golden saint halo, vellum bishop miter with gold cross, and open codex">'
+        # Outer dark ring + inner illuminated gold rim for crisp contrast on light and dark grounds
+        f'<circle cx="128" cy="128" r="122" fill="{NAVY}"/>'
+        f'<circle cx="128" cy="128" r="112" fill="none" stroke="{GOLD}" stroke-width="8"/>'
+        # Continuous Saint's Halo arch (nimbus)
+        f'<path fill="none" stroke="{GOLD}" stroke-width="11" stroke-linecap="butt" d="{halo_arc}"/>'
+        # Pointed Bishop's Miter in warm vellum (gothic arch curves into flat base band)
+        f'<path fill="{VELLUM}" d="M128 54C102 69 84 96 86 138H170C172 96 154 69 128 54Z"/>'
+        # Bold Latin Cross inlaid inside the miter + gold circulus band along miter base
+        f'<path fill="{NAVY}" d="M122 76H134V97H150V109H134V128H122V109H106V97H122Z"/>'
+        f'<rect x="86" y="138" width="84" height="10" fill="{GOLD}"/>'
+        # Open Codex (two crisp angled vellum pages separated by a 16-unit spine channel)
+        f'<path fill="{VELLUM}" '
+        'd="M56 158L120 172V212L56 198Z M200 158L136 172V212L200 198Z"/>'
         "</svg>"
     )
 
 
 def build_mono_svg() -> str:
-    """Single-ink currentColor mark (< 1 KB) preserving the squircle + diagonal hands."""
-    lh = _transform_path(_closed_hand_cmds(), ox=59, oy=150, deg=45.0, mirror_x=False, scale=1.08)
-    rh = _transform_path(_peeking_hand_cmds(), ox=197, oy=150, deg=-45.0, mirror_x=True, scale=1.08)
+    """Single-ink currentColor mark (<= 1 KB): halo, miter with cutout cross, open codex."""
+    halo_arc = _arc_path(128, 106, 84, 162, 378)
+
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" '
-        'width="256" height="256" role="img" aria-label="Hiding Face monochrome mark">'
-        '<path fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" '
-        'd="M52 56C65 36 84 30 128 30C172 30 191 36 204 56 M76 222C94 226 162 226 180 222 M96 184C112 197 146 196 164 180"/>'
-        '<circle cx="149" cy="119" r="10" fill="currentColor"/>'
-        f'<path d="{lh} {rh}" fill="currentColor"/>'
+        'width="256" height="256" role="img" '
+        'aria-label="Isidore monochrome mark: St. Isidore halo, bishop miter with cross, and open codex">'
+        f'<path fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="butt" d="{halo_arc}"/>'
+        # Miter silhouette with evenodd carved Latin Cross cutout + open codex pages
+        '<path fill="currentColor" fill-rule="evenodd" '
+        'd="M128 42C96 60 76 94 78 148H178C180 94 160 60 128 42Z '
+        'M120 72H136V98H156V114H136V136H120V114H100V98H120Z '
+        'M38 164L118 182V230L38 212Z M218 164L138 182V230L218 212Z"/>'
         "</svg>"
     )
 
 
 def build_favicon_svg() -> str:
-    """Optically simplified 64x64 mark (< 1 KB) tuned for 16px and 32px browser tabs."""
-    lh = _transform_path(_closed_hand_cmds(), ox=15, oy=38, deg=45.0, mirror_x=False, scale=0.27)
-    rh = _transform_path(_peeking_hand_cmds(), ox=49, oy=38, deg=-45.0, mirror_x=True, scale=0.27)
+    """Optically simplified 64x64 mark (<= 1 KB) tuned for 16px and 32px tabs."""
+    halo_arc = _arc_path(32, 28, 17, 165, 375)
+
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
-        'width="64" height="64" role="img" aria-label="Hiding Face icon">'
-        f'<ellipse cx="32" cy="32" rx="24" ry="26" fill="{GOLD}" stroke="{INK}" stroke-width="4"/>'
-        f'<path fill="none" stroke="{INK}" stroke-width="3.4" stroke-linecap="round" d="M24 46C28 50 37 50 41 45"/>'
-        f'<circle cx="37.5" cy="30" r="3" fill="{INK}"/>'
-        f'<circle cx="36.5" cy="29" r="1.1" fill="{PAPER}"/>'
-        f'<path d="{lh} {rh}" fill="{HAND_FILL}" stroke="{INK}" stroke-width="2.2" stroke-linejoin="round"/>'
+        'width="64" height="64" role="img" aria-label="Isidore icon">'
+        f'<circle cx="32" cy="32" r="30" fill="{NAVY}"/>'
+        f'<circle cx="32" cy="32" r="27" fill="none" stroke="{GOLD}" stroke-width="2.5"/>'
+        f'<path fill="none" stroke="{GOLD}" stroke-width="3" stroke-linecap="butt" d="{halo_arc}"/>'
+        f'<path fill="{VELLUM}" d="M32 15C26 19 21 25 22 36H42C43 25 38 19 32 15Z"/>'
+        f'<path fill="{NAVY}" d="M30 20H34V25H39V29H34V34H30V29H25V25H30Z"/>'
+        f'<path fill="{VELLUM}" d="M13 40L30 44V54L13 50Z M51 40L34 44V54L51 50Z"/>'
         "</svg>"
     )
 
@@ -224,20 +140,69 @@ def validate_svg(path: Path, max_bytes: int) -> None:
     for pat in FORBIDDEN_PATTERNS:
         if re.search(pat, raw, re.IGNORECASE):
             raise ValueError(f"{path.name} matched forbidden pattern: {pat}")
-    res = subprocess.run(["xmllint", "--noout", str(path)], capture_output=True, text=True)
-    if res.returncode != 0:
-        raise ValueError(f"xmllint failed for {path.name}: {res.stderr.strip()}")
+    if shutil.which("xmllint"):
+        res = subprocess.run(["xmllint", "--noout", str(path)], capture_output=True, text=True)
+        if res.returncode != 0:
+            raise ValueError(f"xmllint failed for {path.name}: {res.stderr.strip()}")
     for req in ('xmlns="http://www.w3.org/2000/svg"', 'viewBox="', 'role="img"', 'aria-label="'):
         if req not in raw:
             raise ValueError(f"{path.name} missing required attribute {req}")
 
 
+def _find_chrome() -> str | None:
+    for candidate in (
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/google-chrome",
+        shutil.which("chromium") or "",
+        shutil.which("google-chrome") or "",
+    ):
+        if candidate and Path(candidate).exists():
+            return candidate
+    return None
+
+
 def render_svg_png(svg_path: Path, out_png: Path, size: int) -> Image.Image:
-    subprocess.run(
-        ["rsvg-convert", "-w", str(size), "-h", str(size), str(svg_path), "-o", str(out_png)],
-        check=True,
-    )
-    return Image.open(out_png).convert("RGBA")
+    if shutil.which("rsvg-convert"):
+        subprocess.run(
+            ["rsvg-convert", "-w", str(size), "-h", str(size), str(svg_path), "-o", str(out_png)],
+            check=True,
+        )
+        return Image.open(out_png).convert("RGBA")
+
+    chrome = _find_chrome()
+    if chrome:
+        svg_raw = svg_path.read_text(encoding="utf-8")
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as fh:
+            html_path = Path(fh.name)
+            fh.write(
+                f"<!doctype html><html><body style='margin:0;padding:0;background:transparent;"
+                f"width:{size}px;height:{size}px;overflow:hidden;'>"
+                f"<div style='width:{size}px;height:{size}px;'>{svg_raw}</div>"
+                f"<style>svg{{width:{size}px;height:{size}px;display:block;}}</style></body></html>"
+            )
+        try:
+            subprocess.run(
+                [
+                    chrome,
+                    "--headless=new",
+                    "--disable-gpu",
+                    "--hide-scrollbars",
+                    "--default-background-color=00000000",
+                    "--force-device-scale-factor=1",
+                    f"--window-size={size},{size}",
+                    f"--screenshot={out_png}",
+                    html_path.as_uri(),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            html_path.unlink(missing_ok=True)
+        return Image.open(out_png).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+
+    raise RuntimeError("No SVG renderer available (need rsvg-convert or headless Chrome/Chromium)")
 
 
 def render_mono_variant(mono_svg: Path, color: str, size: int, tmp_dir: Path) -> Image.Image:
@@ -251,6 +216,8 @@ def render_mono_variant(mono_svg: Path, color: str, size: int, tmp_dir: Path) ->
 def load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = (
         [
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
             "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
             "/usr/share/fonts/TTF/LiberationSans-Bold.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -258,6 +225,8 @@ def load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont | ImageFont.Image
         ]
         if bold
         else [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
             "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
             "/usr/share/fonts/TTF/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
@@ -267,18 +236,19 @@ def load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont | ImageFont.Image
     for c in candidates:
         if Path(c).exists():
             return ImageFont.truetype(c, size)
-    pattern = "Liberation Sans:style=Bold" if bold else "Liberation Sans:style=Regular"
-    out = subprocess.run(["fc-match", "-f", "%{file}", pattern], capture_output=True, text=True)
-    font_path = out.stdout.strip()
-    if font_path and Path(font_path).exists():
-        return ImageFont.truetype(font_path, size)
+    if shutil.which("fc-match"):
+        pattern = "Liberation Sans:style=Bold" if bold else "Liberation Sans:style=Regular"
+        out = subprocess.run(["fc-match", "-f", "%{file}", pattern], capture_output=True, text=True)
+        font_path = out.stdout.strip()
+        if font_path and Path(font_path).exists():
+            return ImageFont.truetype(font_path, size)
     return ImageFont.load_default()
 
 
 def build_apple_touch_icon(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     canvas = Image.new("RGBA", (180, 180), DARK_BG)
-    mark = render_svg_png(primary_svg, tmp_dir / "apple-mark.png", 154)
-    canvas.alpha_composite(mark, (13, 13))
+    mark = render_svg_png(primary_svg, tmp_dir / "apple-mark.png", 156)
+    canvas.alpha_composite(mark, (12, 12))
     canvas.convert("RGB").save(out_path, format="PNG", optimize=True)
 
 
@@ -303,19 +273,19 @@ def build_og_image(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
     )
     img.alpha_composite(mark, (tile_x, tile_y))
 
-    f_title = load_font(bold=True, size=84)
+    f_title = load_font(bold=True, size=88)
     f_sub = load_font(bold=False, size=34)
     f_fact = load_font(bold=True, size=24)
     f_org = load_font(bold=False, size=24)
 
-    draw.text((80, 136), "Hiding Face", font=f_title, fill="#FFFFFF")
-    draw.text((80, 248), "Decentralized P2P model distribution", font=f_sub, fill="#E6ECF5")
-    draw.text((80, 296), "and crypto-paid inference framework", font=f_sub, fill="#E6ECF5")
-    draw.text((80, 344), "built for TRACE compliance, zero PII.", font=f_sub, fill=GOLD)
+    draw.text((80, 132), "Isidore", font=f_title, fill="#FFFFFF")
+    draw.text((80, 248), "Self-hosted P2P AI model verification,", font=f_sub, fill="#E6ECF5")
+    draw.text((80, 296), "adaptive compliance, and crypto-paid", font=f_sub, fill="#E6ECF5")
+    draw.text((80, 344), "inference framework. Zero PII, zero hub.", font=f_sub, fill=GOLD)
 
     draw.text(
         (80, 548),
-        "Merkle P2P  ·  HTTP 402 Crypto Inference  ·  Ed25519 Blinded KYC",
+        "Merkle P2P  ·  HTTP 402 Inference  ·  Post-Quantum ML-DSA-65",
         font=f_fact,
         fill=SLATE_MUTED,
     )
@@ -327,7 +297,9 @@ def build_og_image(primary_svg: Path, out_path: Path, tmp_dir: Path) -> None:
         raise ValueError(f"og-image.png exceeds 300 KB budget: {size} bytes")
 
 
-def build_proof_strip(primary_svg: Path, mono_svg: Path, favicon_svg: Path, out_path: Path, tmp_dir: Path) -> None:
+def build_proof_strip(
+    primary_svg: Path, mono_svg: Path, favicon_svg: Path, out_path: Path, tmp_dir: Path
+) -> None:
     sizes = [16, 32, 48, 64, 180]
     row_h = 220
     width = 1120

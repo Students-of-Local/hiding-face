@@ -1,7 +1,7 @@
-"""Hiding Face Built-In Ultrafast Decentralized CI Engine.
+"""Isidore Built-In Ultrafast Decentralized CI Engine.
 
 Zero dependency on GitHub Actions or any centralized CI server: any volunteer,
-maintainer, or ARSI verifier node can run Hiding Face's own content-addressed,
+maintainer, or ARSI verifier node can run Isidore's own content-addressed,
 parallel CI DAG locally in seconds and emit a cryptographically signed
 `CIAttestation` (Ed25519 or Hybrid NIST FIPS 204 `ed25519+ml-dsa-65`).
 
@@ -14,7 +14,7 @@ Design:
      for deterministic checks (`python_tests`, `rust_conformance`, `hygiene`).
    - Uncached fresh-CSPRNG `AmorphousSecurityGate` on EVERY run so attackers
      cannot pass against stale cached fuzz runs.
-3. Emits a signed `CIAttestation` directly consumable by `HidingFaceVCS` K-of-M
+3. Emits a signed `CIAttestation` directly consumable by `IsidoreVCS` K-of-M
    decentralized quorum governance.
 """
 
@@ -33,12 +33,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hidingface._io import atomic_write_text
-from hidingface.amorphous import AmorphousSecurityGate
-from hidingface.crypto import KeyPair, sha256_hex
-from hidingface.vcs import (
+from isidore._io import atomic_write_text
+from isidore.amorphous import AmorphousSecurityGate
+from isidore.crypto import KeyPair, sha256_hex
+from isidore.vcs import (
     CIAttestation,
-    HidingFaceVCS,
+    IsidoreVCS,
     VcsCommit,
     VcsError,
     audit_test_tree_non_vacuous,
@@ -112,7 +112,7 @@ class UltrafastCIRunner:
 
     def __init__(self, repo_root: Path, cache_dir: Path | None = None) -> None:
         self.repo_root = repo_root.expanduser().resolve()
-        self.cache_dir = (cache_dir or (self.repo_root / ".pytest_cache" / "hf_ci_cas")).expanduser().resolve()
+        self.cache_dir = (cache_dir or (self.repo_root / ".pytest_cache" / "isidore_ci_cas")).expanduser().resolve()
         self.cache_dir.mkdir(parents=True, exist_ok=True)
 
     def _cache_path(self, key: str) -> Path:
@@ -193,9 +193,9 @@ class UltrafastCIRunner:
 
     def _run_typecheck(self, tree_root: str, python_exe: str) -> CICheckResult:
         t0 = time.perf_counter()
-        pkg_dir = self.repo_root / "src" / "hidingface"
+        pkg_dir = self.repo_root / "src" / "isidore"
         if not pkg_dir.is_dir():
-            return CICheckResult("typecheck", True, (time.perf_counter() - t0) * 1000, False, "Skipped (no src/hidingface).")
+            return CICheckResult("typecheck", True, (time.perf_counter() - t0) * 1000, False, "Skipped (no src/isidore).")
         cache_key = sha256_hex(f"mypy:v1:{tree_root}:{sys.version_info[:2]}".encode("utf-8"))
         cached = self._read_cache(cache_key)
         if cached and cached.get("passed"):
@@ -270,8 +270,8 @@ class UltrafastCIRunner:
         return CICheckResult("amorphous_fuzz", res.passed, (time.perf_counter() - t0) * 1000, False, summary)
 
     def _fast_tree_root(self) -> tuple[str, dict[str, bytes] | None]:
-        """Use native compiled Rust `hidf hash-tree` (3 ms) when available; fall back to Python."""
-        rust_bin = self.repo_root / "rust" / "target" / "release" / "hidf"
+        """Use native compiled Rust `isid hash-tree` (3 ms) when available; fall back to Python."""
+        rust_bin = self.repo_root / "rust" / "target" / "release" / "isid"
         if rust_bin.is_file():
             try:
                 proc = subprocess.run(
@@ -433,7 +433,7 @@ class AutoMergeResult:
 
 
 class DecentralizedAutoMerger:
-    """Deep-verification auto-merge pipeline for Hiding Face's decentralized VCS.
+    """Deep-verification auto-merge pipeline for Isidore's decentralized VCS.
 
     Runs independent CI verifiers (fail-fast malware gate, parallel cached unit
     and conformance tests, and fresh uncached amorphous mutations), collects
@@ -446,7 +446,7 @@ class DecentralizedAutoMerger:
 
     def verify_and_auto_merge(
         self,
-        vcs: HidingFaceVCS,
+        vcs: IsidoreVCS,
         commit: VcsCommit,
         files: dict[str, bytes],
         verifiers: list[tuple[str, KeyPair]],

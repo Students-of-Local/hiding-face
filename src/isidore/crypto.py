@@ -1,4 +1,4 @@
-"""Audited cryptographic primitives with crypto-agility seams for Hiding Face.
+"""Audited cryptographic primitives with crypto-agility seams for Isidore.
 
 Uses `cryptography` (OpenSSL/Rust-backed Ed25519) and stdlib SHA-256 by default,
 while exposing explicit hash and signature algorithm registries so operators
@@ -104,7 +104,7 @@ def sha256_hex(data: bytes) -> str:
 def compute_merkle_root(leaf_hashes: list[str], hash_alg: str = DEFAULT_HASH_ALG) -> str:
     """Compute a domain-separated binary Merkle root over hex leaf hashes."""
     if not leaf_hashes:
-        return hash_hex(b"hidingface:merkle:empty", hash_alg=hash_alg)
+        return hash_hex(b"isidore:merkle:empty", hash_alg=hash_alg)
     level = [hash_hex(b"\x00" + bytes.fromhex(h), hash_alg=hash_alg) for h in leaf_hashes]
     while len(level) > 1:
         next_level: list[str] = []
@@ -174,7 +174,7 @@ def create_blinded_commitment(
     """
     salt = nonce if nonce is not None else secrets.token_bytes(32)
     digest = hash_hex(
-        b"hidingface:subject:v1:" + salt + b":" + subject_secret.encode("utf-8"),
+        b"isidore:subject:v1:" + salt + b":" + subject_secret.encode("utf-8"),
         hash_alg=hash_alg,
     )
     return digest, salt.hex()

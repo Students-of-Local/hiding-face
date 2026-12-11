@@ -1,6 +1,6 @@
 {
   "family": "Courage",
-  "purpose": "Official text-only, prompt-injection-resistant model family trained under a Western and Christian human-dignity philosophical charter to replace closed models for Hiding Face decentralized ARSI, security auditing, vulnerability patching, and P-vs-NP verification.",
+  "purpose": "Official text-only, prompt-injection-resistant model family trained under a Western and Christian human-dignity philosophical charter to replace closed models for Isidore decentralized ARSI, security auditing, vulnerability patching, and P-vs-NP verification.",
   "philosophical_charter": "docs/COURAGE-CHARTER.md",
   "modality": "text-only",
   "hosted_weights_in_repo": 0,
@@ -24,7 +24,7 @@
     "human_quorum_required_for_governance_and_charter": true
   },
   "polyglot_mastery": {
-    "description": "Every Courage variant is trained for cross-language mastery across all languages in the Hiding Face core, runtime, cryptography, UI, settlement, and verification stack.",
+    "description": "Every Courage variant is trained for cross-language mastery across all languages in the Isidore core, runtime, cryptography, UI, settlement, and verification stack.",
     "core_systems_and_crypto": [
       "Rust (#![forbid(unsafe_code)], NIST FIPS 203 ML-KEM-768, NIST FIPS 204 ML-DSA-65, Cargo)",
       "Python (asyncio, AST static security analysis, cryptography, packaging, pytest)",

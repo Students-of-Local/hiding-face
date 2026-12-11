@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     EchoTestBackend,
-    HidingFaceMcpServer,
+    IsidoreMcpServer,
     InferenceNode,
     IntegrationError,
     KeyPair,
@@ -25,7 +25,7 @@ from hidingface import (
     load_policy,
     resolve_model,
 )
-from hidingface.ci_mesh import _http_request
+from isidore.ci_mesh import _http_request
 
 
 def _make_gguf_bytes(size_bytes: int) -> bytes:
@@ -93,7 +93,7 @@ def test_openai_compatible_gateway_routes_through_e2ee_p2p_inference(tmp_path: P
             assert st_c == 200
             c_obj = json.loads(body_c.decode("utf-8"))
             assert c_obj["object"] == "chat.completion"
-            assert c_obj["hidingface"]["e2ee_protected"] is True
+            assert c_obj["isidore"]["e2ee_protected"] is True
             assert "Hello via OpenAI gateway" in c_obj["choices"][0]["message"]["content"]
             assert gateway.stats["encrypted_remote_calls"] == 1
 
@@ -158,7 +158,7 @@ def test_resolve_model_enforces_merkle_verification_and_trust_tiers(tmp_path: Pa
 
 def test_mcp_stdio_server_jsonrpc_roundtrip(tmp_path: Path) -> None:
     store = ModelStore(tmp_path / "mcp_store")
-    server = HidingFaceMcpServer(store=store, repo_root=tmp_path)
+    server = IsidoreMcpServer(store=store, repo_root=tmp_path)
 
     requests = [
         {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
@@ -169,7 +169,7 @@ def test_mcp_stdio_server_jsonrpc_roundtrip(tmp_path: Path) -> None:
             "id": 3,
             "method": "tools/call",
             "params": {
-                "name": "hidingface_policy_check",
+                "name": "isidore_policy_check",
                 "arguments": {
                     "model_id": "local/open-7b",
                     "origin_country": "US",
@@ -181,13 +181,13 @@ def test_mcp_stdio_server_jsonrpc_roundtrip(tmp_path: Path) -> None:
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
-            "params": {"name": "hidingface_schedule", "arguments": {"action": "pause"}},
+            "params": {"name": "isidore_schedule", "arguments": {"action": "pause"}},
         },
         {
             "jsonrpc": "2.0",
             "id": 5,
             "method": "tools/call",
-            "params": {"name": "hidingface_schedule", "arguments": {"action": "resume"}},
+            "params": {"name": "isidore_schedule", "arguments": {"action": "resume"}},
         },
     ]
     stdin_buf = io.StringIO("\n".join(json.dumps(r) for r in requests) + "\n")
@@ -197,10 +197,10 @@ def test_mcp_stdio_server_jsonrpc_roundtrip(tmp_path: Path) -> None:
 
     responses = [json.loads(line) for line in stdout_buf.getvalue().splitlines() if line.strip()]
     assert len(responses) == 5  # notification yields no response
-    assert responses[0]["result"]["serverInfo"]["name"] == "hiding-face"
+    assert responses[0]["result"]["serverInfo"]["name"] == "isidore"
     tool_names = {t["name"] for t in responses[1]["result"]["tools"]}
-    assert "hidingface_catalog" in tool_names
-    assert "hidingface_ci_run" in tool_names
+    assert "isidore_catalog" in tool_names
+    assert "isidore_ci_run" in tool_names
 
     pol_payload = json.loads(responses[2]["result"]["content"][0]["text"])
     assert pol_payload["allowed"] is True
@@ -222,7 +222,7 @@ def test_install_git_hook_and_warm_cache_ci_speedup(tmp_path: Path) -> None:
 
     hook_path = install_git_hook(repo, hook="pre-push", iterations=6)
     assert hook_path.is_file()
-    assert "hidf ci run --repo . --iterations 6" in hook_path.read_text(encoding="utf-8")
+    assert "isid ci run --repo . --iterations 6" in hook_path.read_text(encoding="utf-8")
     assert (hook_path.stat().st_mode & 0o111) != 0
 
     runner = UltrafastCIRunner(repo, cache_dir=tmp_path / "cas")

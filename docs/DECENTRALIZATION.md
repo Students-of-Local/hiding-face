@@ -1,6 +1,6 @@
 # Decentralization and Availability
 
-Hiding Face has no central tracker, no single model hub, and no required
+Isidore has no central tracker, no single model hub, and no required
 cloud account.
 
 ## Decentralized Model Distribution
@@ -29,7 +29,7 @@ Codeberg, Gitea, self-hosted SSH servers, or offline archives), run:
 
 ```sh
 ./scripts/mirror_repo.sh ./dist-mirror \
-  ssh://git@your-forge.example/org/hiding-face.git
+  ssh://git@your-forge.example/org/isidore.git
 ```
 
 This creates a self-contained git bundle with `SHA256SUMS` and mirrors

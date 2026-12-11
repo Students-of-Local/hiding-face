@@ -1,4 +1,4 @@
-"""Decentralized Peer-to-Peer (P2P) swarm transport for Hiding Face.
+"""Decentralized Peer-to-Peer (P2P) swarm transport for Isidore.
 
 Features:
 - Content-addressed chunk serving over async HTTP/1.1 with wire-level TRACE Act
@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from hidingface._io import decode_chunked_body
-from hidingface.arsi import ArsiTaskBoard
-from hidingface.attestation import (
+from isidore._io import decode_chunked_body
+from isidore.arsi import ArsiTaskBoard
+from isidore.attestation import (
     AttestationError,
     ReceiptLedger,
     RevocationList,
@@ -36,18 +36,18 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
-from hidingface.catalog import ModelTrustRegistry, auto_group_manifests
-from hidingface.ci_mesh import CIMeshError, CINodePausedError, PrivateCIVerifier
-from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy
-from hidingface.crypto import (
+from isidore.catalog import ModelTrustRegistry, auto_group_manifests
+from isidore.ci_mesh import CIMeshError, CINodePausedError, PrivateCIVerifier
+from isidore.compute import ComputeMeshRegistry, OperatorSchedulePolicy
+from isidore.crypto import (
     post_quantum_native_available,
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
-from hidingface.e2ee import EncryptionError, pq_kem_native_available, supported_kem_algorithms
-from hidingface.gossip import PeerGossipTable, SignedPeerAnnouncement
-from hidingface.policy import PolicyRulepack, evaluate_manifest
-from hidingface.reputation import (
+from isidore.e2ee import EncryptionError, pq_kem_native_available, supported_kem_algorithms
+from isidore.gossip import PeerGossipTable, SignedPeerAnnouncement
+from isidore.policy import PolicyRulepack, evaluate_manifest
+from isidore.reputation import (
     PseudonymLeaderboard,
     ReputationError,
     SeederIdentity,
@@ -56,17 +56,17 @@ from hidingface.reputation import (
     encode_seeder_proof_header,
     verify_seeder_mask_proof,
 )
-from hidingface.security import (
+from isidore.security import (
     SecurityError,
     validate_digest_hex,
     validate_peer_url,
     validate_sha256,
 )
-from hidingface.sentinel import AntiSpySentinel
-from hidingface.store import ModelStore
-from hidingface.swarms import SwarmCoordinator
-from hidingface.vcs import HidingFaceVCS
-from hidingface.types import (
+from isidore.sentinel import AntiSpySentinel
+from isidore.store import ModelStore
+from isidore.swarms import SwarmCoordinator
+from isidore.vcs import IsidoreVCS
+from isidore.types import (
     PROTOCOL_VERSION,
     SUPPORTED_SCHEMA_MAJOR,
     ComplianceAttestationToken,
@@ -78,7 +78,7 @@ from hidingface.types import (
 MAX_HTTP_HEADER_BYTES = 32 * 1024
 MAX_HTTP_BODY_BYTES = 68 * 1024 * 1024
 LAN_DISCOVERY_PORT = 44775
-LAN_DISCOVERY_MAGIC = b"HIDINGFACE_PEX_V1"
+LAN_DISCOVERY_MAGIC = b"ISIDORE_PEX_V1"
 
 
 class SwarmError(RuntimeError):
@@ -190,7 +190,7 @@ async def _http_get(
         req_headers = {
             "Host": parsed.netloc,
             "Connection": "close",
-            "User-Agent": "HidingFace/1",
+            "User-Agent": "Isidore/1",
         }
         if headers:
             req_headers.update(headers)
@@ -325,7 +325,7 @@ class SwarmNode:
             f"HTTP/1.1 {status} {reason}\r\n"
             f"Content-Type: {content_type}\r\n"
             f"Content-Length: {len(body)}\r\n"
-            "X-HidingFace-Protocol: 1\r\n"
+            "X-Isidore-Protocol: 1\r\n"
             "X-Content-Type-Options: nosniff\r\n"
             "Cache-Control: no-store\r\n"
             "Connection: close\r\n"
@@ -389,7 +389,7 @@ class SwarmNode:
             client_source = str(peername[0]) if isinstance(peername, tuple) and peername else "unknown"
 
             verified_seeder_mask: str | None = None
-            raw_seeder_hdr = headers.get("x-hidingface-seeder-proof", "").strip()
+            raw_seeder_hdr = headers.get("x-isidore-seeder-proof", "").strip()
             if raw_seeder_hdr:
                 try:
                     sp = decode_seeder_proof_header(raw_seeder_hdr)
@@ -403,7 +403,7 @@ class SwarmNode:
             verdict = self.sentinel.inspect_request(
                 client_source=client_source,
                 path=path,
-                pow_solution=headers.get("x-hidingface-pow-solution", "").strip(),
+                pow_solution=headers.get("x-isidore-pow-solution", "").strip(),
                 is_verified_seeder=(verified_seeder_mask is not None),
             )
             if not verdict.allowed:
@@ -431,14 +431,14 @@ class SwarmNode:
                     except Exception:
                         await self._send_json(writer, 400, "Bad Request", {"error": "INVALID_JSON"})
                         return
-                    if headers.get("x-hidingface-encrypted") != "1" or not payload.get("encrypted") or "envelope" not in payload:
+                    if headers.get("x-isidore-encrypted") != "1" or not payload.get("encrypted") or "envelope" not in payload:
                         await self._send_json(
                             writer,
                             426,
                             "Upgrade Required",
                             {
                                 "error": "ENCRYPTION_REQUIRED",
-                                "detail": "Decentralized CI verification requires Hybrid PQ E2EE (X-HidingFace-Encrypted: 1).",
+                                "detail": "Decentralized CI verification requires Hybrid PQ E2EE (X-Isidore-Encrypted: 1).",
                                 "kem_public_key_b64": self.ci_verifier.kem_keypair.public_key_b64,
                                 "kem_alg": self.ci_verifier.kem_keypair.kem_alg,
                             },
@@ -600,7 +600,7 @@ class SwarmNode:
                 return
 
             if path == "/v1/vcs/head":
-                vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+                vcs = IsidoreVCS(self.store.state_dir / "vcs")
                 if not vcs.is_initialized():
                     await self._send_json(writer, 200, "OK", {"initialized": False, "head": None})
                 else:
@@ -627,7 +627,7 @@ class SwarmNode:
                 except SecurityError as exc:
                     await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
                     return
-                vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+                vcs = IsidoreVCS(self.store.state_dir / "vcs")
                 try:
                     commit = vcs.get_commit(chash)
                 except FileNotFoundError:
@@ -644,7 +644,7 @@ class SwarmNode:
                 except SecurityError as exc:
                     await self._send_json(writer, 400, "Bad Request", {"error": str(exc)})
                     return
-                vcs = HidingFaceVCS(self.store.state_dir / "vcs")
+                vcs = IsidoreVCS(self.store.state_dir / "vcs")
                 try:
                     blob_bytes = vcs.get_blob(digest)
                 except FileNotFoundError:
@@ -773,7 +773,7 @@ class SwarmNode:
                             "Too Many Requests",
                             {
                                 "error": "LEECH_THROTTLED",
-                                "detail": "Free bootstrap chunk quota reached; seed verified chunks and attach X-HidingFace-Seeder-Proof for priority bandwidth.",
+                                "detail": "Free bootstrap chunk quota reached; seed verified chunks and attach X-Isidore-Seeder-Proof for priority bandwidth.",
                             },
                         )
                         return
@@ -803,7 +803,7 @@ class SwarmNode:
 
                 token: ComplianceAttestationToken | None = None
                 if decision.attestation_required:
-                    raw_hdr = headers.get("x-hidingface-attestation", "").strip()
+                    raw_hdr = headers.get("x-isidore-attestation", "").strip()
                     if not raw_hdr:
                         self.stats["compliance_denials"] += 1
                         self.ledger.append(
@@ -1002,9 +1002,9 @@ class SwarmClient:
 
         req_headers: dict[str, str] = {}
         if attestation is not None:
-            req_headers["X-HidingFace-Attestation"] = encode_token_header(attestation)
+            req_headers["X-Isidore-Attestation"] = encode_token_header(attestation)
         if self.seeder_identity is not None:
-            req_headers["X-HidingFace-Seeder-Proof"] = encode_seeder_proof_header(
+            req_headers["X-Isidore-Seeder-Proof"] = encode_seeder_proof_header(
                 create_seeder_mask_proof(self.seeder_identity)
             )
 

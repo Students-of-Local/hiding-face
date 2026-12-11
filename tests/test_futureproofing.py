@@ -1,5 +1,5 @@
 """Future-proofing, post-quantum cryptography, policy lattice, revocation,
-capability negotiation, and cross-language conformance tests for Hiding Face v0.4.0.
+capability negotiation, and cross-language conformance tests for Isidore v0.4.0.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     DEFAULT_USDC_CONTRACTS,
     HYBRID_PQ_SIG_ALG,
     PQ_SIG_ALG,
@@ -63,10 +63,10 @@ from hidingface import (
     verify_merkle_proof,
     verify_policy_signature,
 )
-from hidingface.cli import main as cli_main
-from hidingface.crypto import generate_merkle_proof, sign_payload, verify_payload
-from hidingface.payments import verify_invoice_signature
-from hidingface.security import validate_peer_url
+from isidore.cli import main as cli_main
+from isidore.crypto import generate_merkle_proof, sign_payload, verify_payload
+from isidore.payments import verify_invoice_signature
+from isidore.security import validate_peer_url
 
 
 def test_crypto_agile_hashes_and_merkle_proofs() -> None:
@@ -356,7 +356,7 @@ def test_ssrf_metadata_guard_and_onion_support() -> None:
             validate_peer_url(bad)
 
 
-def test_cli_hidf_policy_compose_and_revoke(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_isid_policy_compose_and_revoke(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc = cli_main(["policy", "compose", "trace-act-hr11301", "eu-ai-act-gpai"])
     assert rc == 0
     composed = json.loads(capsys.readouterr().out)
@@ -391,7 +391,7 @@ def test_shared_conformance_vectors_verify_in_python() -> None:
         att = vecs["hybrid_pq_attestation"]
         token = ComplianceAttestationToken.from_dict(att["token"])
         reg = TrustedIssuerRegistry()
-        from hidingface import TrustedIssuerKey
+        from isidore import TrustedIssuerKey
         reg.add_key(
             TrustedIssuerKey(
                 issuer_id=token.issuer_id,

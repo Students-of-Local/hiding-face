@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mirror Hiding Face to multiple independent Git remotes and produce a
+# Mirror Isidore to multiple independent Git remotes and produce a
 # verifiable offline git bundle + SHA256SUMS for decentralized distribution.
 set -euo pipefail
 
@@ -10,7 +10,7 @@ mkdir -p "$OUT_DIR"
 cd "$ROOT"
 HEAD_SHA="$(git rev-parse HEAD)"
 SHORT_SHA="$(git rev-parse --short HEAD)"
-BUNDLE="$OUT_DIR/hiding-face-${SHORT_SHA}.bundle"
+BUNDLE="$OUT_DIR/isidore-${SHORT_SHA}.bundle"
 
 git bundle create "$BUNDLE" --all
 (cd "$OUT_DIR" && sha256sum "$(basename "$BUNDLE")" > SHA256SUMS)

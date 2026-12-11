@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface.security import (
+from isidore.security import (
     SecurityError,
     inspect_weight_file_safety,
     safe_resolve_under,

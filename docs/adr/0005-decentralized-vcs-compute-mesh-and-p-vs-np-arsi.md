@@ -21,7 +21,7 @@ single choke point. Meanwhile, self-hosted operators want to:
 
 ## Decision
 
-1. **Built-in Decentralized Content-Addressed VCS (`src/hidingface/vcs.py` + `rust/src/vcs.rs`):**
+1. **Built-in Decentralized Content-Addressed VCS (`src/isidore/vcs.py` + `rust/src/vcs.rs`):**
    Every commit binds a sorted-file Merkle `tree_root` and `parent_hash`,
    synced via `/v1/vcs/head`. Advancing canonical `main` requires:
    - Passing an unbypassable AST + binary-magic malware gate (`scan_source_tree_for_malware`)
@@ -30,18 +30,18 @@ single choke point. Meanwhile, self-hosted operators want to:
      or Hybrid `ed25519+ml-dsa-65`).
    - K-of-M independent Decentralized CI verifier attestations proving
      malware scan pass, test pass, amorphous fuzz pass, and zero regressions.
-2. **LoRA Adapters & Bounded Compute Contribution Mesh (`src/hidingface/compute.py`):**
+2. **LoRA Adapters & Bounded Compute Contribution Mesh (`src/isidore/compute.py`):**
    `LoraAdapterSpec` binds LoRA adapters cryptographically to their
    `base_model_merkle_root`. `ComputeSliceOffer` lets any peer advertise a
    bounded GPU percentage (`max_gpu_percent` 1..100), VRAM cap, and roles
    (`inference`, `lora_train`, `ci_verify`, `eval`) settled non-custodially
    via EIP-681 crypto.
-3. **Pi-Style Embedded Runtime Harness (`src/hidingface/runtime.py`):**
+3. **Pi-Style Embedded Runtime Harness (`src/isidore/runtime.py`):**
    `PiHarnessRuntime` loads only Merkle-verified, malware-scanned models and
    matching LoRAs, enforces explicit tool allowlists, falls back seamlessly
    to remote crypto-paid `InferenceNode` peers, and computes deterministic
    `agent_bundle_root` digests mirrored in Rust.
-4. **P-vs-NP Decentralized ARSI (`src/hidingface/arsi.py`):**
+4. **P-vs-NP Decentralized ARSI (`src/isidore/arsi.py`):**
    Unmodified autonomous agents prove identity via quorum-approved
    `agent_bundle_root` (`AgentAttestation`), claim work off `ArsiTaskBoard`
    with TTL leases, and submit proof-carrying patches verified in P-time by

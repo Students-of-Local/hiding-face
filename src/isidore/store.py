@@ -13,9 +13,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from hidingface._io import atomic_write_bytes, atomic_write_text
-from hidingface.attestation import RevocationList
-from hidingface.crypto import (
+from isidore._io import atomic_write_bytes, atomic_write_text
+from isidore.attestation import RevocationList
+from isidore.crypto import (
     DEFAULT_HASH_ALG,
     DEFAULT_SIG_ALG,
     KeyPair,
@@ -26,9 +26,9 @@ from hidingface.crypto import (
     sign_payload,
     verify_payload,
 )
-from hidingface.policy import PolicyRulepack
-from hidingface.scanner import scan_artifact_deep
-from hidingface.security import (
+from isidore.policy import PolicyRulepack
+from isidore.scanner import scan_artifact_deep
+from isidore.security import (
     SecurityError,
     inspect_weight_file_safety,
     safe_resolve_under,
@@ -37,18 +37,18 @@ from hidingface.security import (
     validate_model_id,
     validate_sha256,
 )
-from hidingface.types import ChunkRef, FileEntry, ModelManifest, ModelMetadata
+from isidore.types import ChunkRef, FileEntry, ModelManifest, ModelMetadata
 
 DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1 MiB chunks for fast parallel P2P verification
 
 
 def default_data_dir() -> Path:
-    env = os.environ.get("HIDINGFACE_HOME")
+    env = os.environ.get("ISIDORE_HOME")
     if env:
         return Path(env).expanduser()
     xdg = os.environ.get("XDG_CACHE_HOME")
     base = Path(xdg).expanduser() if xdg else (Path.home() / ".cache")
-    return base / "hiding-face"
+    return base / "isidore"
 
 
 class ModelStore:
@@ -97,7 +97,7 @@ class ModelStore:
 
     def manifest_path(self, merkle_root: str) -> Path:
         root_hex = validate_digest_hex(merkle_root)
-        return self.manifests_dir / f"{root_hex}.hfm.json"
+        return self.manifests_dir / f"{root_hex}.ism.json"
 
     def save_manifest(self, manifest: ModelManifest) -> Path:
         validate_model_id(manifest.metadata.model_id)
@@ -125,7 +125,7 @@ class ModelStore:
 
     def list_manifests(self) -> list[ModelManifest]:
         manifests: list[ModelManifest] = []
-        for p in sorted(self.manifests_dir.glob("*.hfm.json")):
+        for p in sorted(self.manifests_dir.glob("*.ism.json")):
             manifests.append(ModelManifest.from_dict(json.loads(p.read_text(encoding="utf-8"))))
         manifests.sort(key=lambda m: (m.metadata.model_id, -m.created_at))
         return manifests

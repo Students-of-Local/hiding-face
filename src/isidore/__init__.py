@@ -1,4 +1,4 @@
-"""Hiding Face: Extensible P2P model distribution and crypto-paid inference framework.
+"""Isidore: Extensible P2P model distribution and crypto-paid inference framework.
 
 Provides clean, pluggable Python seams for:
 - Content-addressed SHA-256 Merkle model packing and P2P swarm transfer
@@ -13,8 +13,8 @@ import asyncio
 from pathlib import Path
 from typing import Callable
 
-from hidingface.amorphous import AmorphousAuditResult, AmorphousSecurityGate
-from hidingface.arsi import (
+from isidore.amorphous import AmorphousAuditResult, AmorphousSecurityGate
+from isidore.arsi import (
     COURAGE_CHARTER_PROMPT,
     DEFAULT_ARSI_MODEL_FAMILY,
     DEFAULT_ARSI_MODEL_ID,
@@ -43,7 +43,7 @@ from hidingface.arsi import (
     verify_agent_attestation,
     verify_exact_model_spot_proofs,
 )
-from hidingface.attestation import (
+from isidore.attestation import (
     AttestationError,
     AttestationProvider,
     LocalEd25519IAP,
@@ -55,7 +55,7 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
-from hidingface.catalog import (
+from isidore.catalog import (
     MIN_INDEPENDENT_VERIFIERS,
     PROMOTION_TRUST_THRESHOLD,
     ModelTrustRecord,
@@ -67,7 +67,7 @@ from hidingface.catalog import (
     create_model_verification_attestation,
     detect_quant_tag,
 )
-from hidingface.ci import (
+from isidore.ci import (
     AutoMergeResult,
     CICheckResult,
     DecentralizedAutoMerger,
@@ -75,7 +75,7 @@ from hidingface.ci import (
     UltrafastCIRunReport,
     collect_repo_source_files,
 )
-from hidingface.ci_mesh import (
+from isidore.ci_mesh import (
     CIMeshError,
     CINodePausedError,
     DecentralizedMeshMergeResult,
@@ -84,7 +84,7 @@ from hidingface.ci_mesh import (
     RemoteCIVerificationResult,
     sync_vcs_from_peers,
 )
-from hidingface.compute import (
+from isidore.compute import (
     ArtifactKind,
     ComputeJob,
     ComputeMeshRegistry,
@@ -94,7 +94,7 @@ from hidingface.compute import (
     create_compute_offer,
     verify_compute_offer,
 )
-from hidingface.crypto import (
+from isidore.crypto import (
     DEFAULT_HASH_ALG,
     DEFAULT_SIG_ALG,
     HYBRID_PQ_SIG_ALG,
@@ -113,7 +113,7 @@ from hidingface.crypto import (
     unregister_signature_algorithm,
     verify_merkle_proof,
 )
-from hidingface.e2ee import (
+from isidore.e2ee import (
     CLASSICAL_KEM_ALG,
     HYBRID_PQ_KEM_ALG,
     EncryptedEnvelope,
@@ -130,7 +130,7 @@ from hidingface.e2ee import (
     seal_json,
     supported_kem_algorithms,
 )
-from hidingface.gossip import (
+from isidore.gossip import (
     ALLOWED_GOSSIP_SERVICES,
     GossipError,
     PeerGossipTable,
@@ -139,7 +139,7 @@ from hidingface.gossip import (
     sign_peer_announcement,
     verify_peer_announcement,
 )
-from hidingface.inference import (
+from isidore.inference import (
     EchoTestBackend,
     InferenceBackend,
     InferenceClient,
@@ -149,15 +149,15 @@ from hidingface.inference import (
     OpenAICompatibleBackend,
     PaymentRequiredError,
 )
-from hidingface.integrations import (
-    HidingFaceMcpServer,
+from isidore.integrations import (
+    IsidoreMcpServer,
     IntegrationError,
     LocalOpenAIGateway,
     ResolvedModel,
     install_git_hook,
     resolve_model,
 )
-from hidingface.payments import (
+from isidore.payments import (
     DEFAULT_USDC_CONTRACTS,
     CryptoPaymentProof,
     EvmJsonRpcVerifier,
@@ -172,7 +172,7 @@ from hidingface.payments import (
     issue_invoice,
     validate_evm_address,
 )
-from hidingface.policy import (
+from isidore.policy import (
     DEFAULT_POLICY_NAME,
     PolicyRulepack,
     PolicySignatureError,
@@ -186,7 +186,7 @@ from hidingface.policy import (
     sign_policy_dict,
     verify_policy_signature,
 )
-from hidingface.reputation import (
+from isidore.reputation import (
     LeaderboardEntry,
     MaskRotationCertificate,
     PseudonymLeaderboard,
@@ -199,15 +199,15 @@ from hidingface.reputation import (
     quantize_trust_score,
     trust_tier_badge,
 )
-from hidingface.runtime import PiHarnessRuntime, PiRunResult, PiTool, compute_agent_bundle_root
-from hidingface.scanner import BehavioralTrojanProbe, MalwareScanReport, TrojanProbeReport, scan_artifact_deep
-from hidingface.security import SecurityError, inspect_weight_file_safety, validate_digest_hex
-from hidingface.sentinel import AntiSpySentinel, SentinelVerdict, solve_pow_challenge, verify_pow_solution
-from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore, default_data_dir
-from hidingface.swarm import ComplianceDeniedError, PullReport, SwarmClient, SwarmError, SwarmNode
-from hidingface.swarms import EncryptedSwarmMessage, SwarmCoordinator, SwarmKind, SwarmMember
-from hidingface.training import PublishCheckpointResult, TrainingProvenance, TrainingPublisher
-from hidingface.types import (
+from isidore.runtime import PiHarnessRuntime, PiRunResult, PiTool, compute_agent_bundle_root
+from isidore.scanner import BehavioralTrojanProbe, MalwareScanReport, TrojanProbeReport, scan_artifact_deep
+from isidore.security import SecurityError, inspect_weight_file_safety, validate_digest_hex
+from isidore.sentinel import AntiSpySentinel, SentinelVerdict, solve_pow_challenge, verify_pow_solution
+from isidore.store import DEFAULT_CHUNK_SIZE, ModelStore, default_data_dir
+from isidore.swarm import ComplianceDeniedError, PullReport, SwarmClient, SwarmError, SwarmNode
+from isidore.swarms import EncryptedSwarmMessage, SwarmCoordinator, SwarmKind, SwarmMember
+from isidore.training import PublishCheckpointResult, TrainingProvenance, TrainingPublisher
+from isidore.types import (
     PROTOCOL_VERSION,
     SUPPORTED_SCHEMA_MAJOR,
     AssuranceLevel,
@@ -222,11 +222,11 @@ from hidingface.types import (
     UnsupportedSchemaError,
     validate_schema_version,
 )
-from hidingface.vcs import (
+from isidore.vcs import (
     GENESIS_PARENT,
     CIAttestation,
     GovernanceState,
-    HidingFaceVCS,
+    IsidoreVCS,
     KeyIdentity,
     VcsCommit,
     VcsError,
@@ -238,7 +238,7 @@ from hidingface.vcs import (
     verify_commit_against_governance,
 )
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 
 __all__ = [
     "__version__",
@@ -256,7 +256,7 @@ __all__ = [
     "AutonomousPvsNPMerger",
     "HypothesisPrereg",
     "courage_polyglot_curriculum",
-    "HidingFaceMcpServer",
+    "IsidoreMcpServer",
     "IntegrationError",
     "LocalOpenAIGateway",
     "ResolvedModel",
@@ -324,7 +324,7 @@ __all__ = [
     "GENESIS_PARENT",
     "GovernanceState",
     "HYBRID_PQ_SIG_ALG",
-    "HidingFaceVCS",
+    "IsidoreVCS",
     "KeyIdentity",
     "LeaderboardEntry",
     "LoraAdapterSpec",

@@ -1,4 +1,4 @@
-"""Security guards for Hiding Face.
+"""Security guards for Isidore.
 
 Fail-closed validation for paths, weight formats (blocking pickle code-execution
 payloads by default), peer URLs, model IDs, and zero-PII enforcement.

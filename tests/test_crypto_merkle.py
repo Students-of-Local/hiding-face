@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hidingface.crypto import (
+from isidore.crypto import (
     KeyPair,
     compute_merkle_root,
     create_blinded_commitment,

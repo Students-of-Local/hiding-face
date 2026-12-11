@@ -1,4 +1,4 @@
-"""Tests for Hiding Face's built-in ultrafast content-addressed decentralized CI engine."""
+"""Tests for Isidore's built-in ultrafast content-addressed decentralized CI engine."""
 
 from __future__ import annotations
 
@@ -6,14 +6,14 @@ import json
 import sys
 from pathlib import Path
 
-from hidingface import (
+from isidore import (
     HYBRID_PQ_SIG_ALG,
     KeyPair,
     UltrafastCIRunner,
     post_quantum_native_available,
 )
-from hidingface.cli import main as cli_main
-from hidingface.crypto import verify_payload
+from isidore.cli import main as cli_main
+from isidore.crypto import verify_payload
 
 
 def test_ultrafast_ci_fail_fast_malware_and_cached_attestation(tmp_path: Path) -> None:
@@ -82,7 +82,7 @@ def test_ultrafast_ci_fail_fast_malware_and_cached_attestation(tmp_path: Path) -
     assert r3.attestation is None
 
 
-def test_cli_hidf_ci_run(tmp_path: Path, capsys) -> None:
+def test_cli_isid_ci_run(tmp_path: Path, capsys) -> None:
     repo = tmp_path / "cli_repo"
     (repo / "src").mkdir(parents=True)
     (repo / "src" / "ok.py").write_text("x = 42\n", encoding="utf-8")
@@ -94,11 +94,11 @@ def test_cli_hidf_ci_run(tmp_path: Path, capsys) -> None:
 
 
 def test_decentralized_ci_auto_merge_enforces_quorum_and_blocks_regressions(tmp_path: Path) -> None:
-    from hidingface import (
+    from isidore import (
         GENESIS_PARENT,
         DecentralizedAutoMerger,
         GovernanceState,
-        HidingFaceVCS,
+        IsidoreVCS,
         KeyIdentity,
         build_commit,
     )
@@ -127,7 +127,7 @@ def test_decentralized_ci_auto_merge_enforces_quorum_and_blocks_regressions(tmp_
             "ci2": KeyIdentity("ci2", ci2.public_key_b64),
         },
     )
-    vcs = HidingFaceVCS(tmp_path / "vcs")
+    vcs = IsidoreVCS(tmp_path / "vcs")
     vcs.init_repo(gov)
     g_files = {"src/mod.py": v1_src}
     c0 = build_commit(g_files, GENESIS_PARENT, "m1", "genesis").with_maintainer_signature("m1", m1).with_maintainer_signature("m2", m2)
@@ -177,7 +177,7 @@ def test_decentralized_ci_auto_merge_enforces_quorum_and_blocks_regressions(tmp_
 
 
 def test_non_vacuous_test_gate_blocks_gaming_and_passes_real_repo() -> None:
-    from hidingface import audit_test_tree_non_vacuous, collect_repo_source_files
+    from isidore import audit_test_tree_non_vacuous, collect_repo_source_files
 
     # 1. Catch vacuous tests (assert True, x == x, empty pass, pytest.skip)
     for bad_test in [
@@ -189,7 +189,7 @@ def test_non_vacuous_test_gate_blocks_gaming_and_passes_real_repo() -> None:
         ok, _, findings = audit_test_tree_non_vacuous({"tests/test_fake.py": bad_test})
         assert not ok and findings
 
-    # 2. Prove Hiding Face's OWN entire test suite passes the non-vacuous gate with hundreds of real assertions!
+    # 2. Prove Isidore's OWN entire test suite passes the non-vacuous gate with hundreds of real assertions!
     repo_root = Path(__file__).resolve().parents[1]
     repo_files = collect_repo_source_files(repo_root)
     ok_real, real_asserts, findings_real = audit_test_tree_non_vacuous(repo_files)
@@ -200,8 +200,8 @@ def test_non_vacuous_test_gate_blocks_gaming_and_passes_real_repo() -> None:
 def test_opportunistic_device_schedule_pause_hours_battery_and_live_swarm(tmp_path: Path, capsys) -> None:
     import asyncio
     import struct
-    from hidingface import KeyPair, ModelMetadata, ModelStore, OperatorSchedulePolicy, SwarmNode, load_policy
-    from hidingface.swarm import _http_get
+    from isidore import KeyPair, ModelMetadata, ModelStore, OperatorSchedulePolicy, SwarmNode, load_policy
+    from isidore.swarm import _http_get
 
     # Midnight-wrapping overnight schedule (22:00 - 07:00 UTC), AC-only, yields above 0.70 CPU load
     sched = OperatorSchedulePolicy(
@@ -220,7 +220,7 @@ def test_opportunistic_device_schedule_pause_hours_battery_and_live_swarm(tmp_pa
     assert sched.is_role_active("seeding", now_hour_utc=23, on_ac_power=False, cpu_load_ratio=0.1)[0] is False
     assert sched.is_role_active("seeding", now_hour_utc=23, on_ac_power=True, cpu_load_ratio=0.9)[0] is False
 
-    # Live SwarmNode instantly honors `hidf schedule pause` -> 503 NODE_PAUSED, then `resume` -> 200 OK!
+    # Live SwarmNode instantly honors `isid schedule pause` -> 503 NODE_PAUSED, then `resume` -> 200 OK!
     store = ModelStore(tmp_path / "store")
     pol = load_policy("trace-act-hr11301")
     w = tmp_path / "m.gguf"

@@ -1,4 +1,4 @@
-"""Core immutable domain types for Hiding Face.
+"""Core immutable domain types for Isidore.
 
 Enforces parse-don't-validate boundaries so unverified manifests, raw
 paths, and malformed tokens cannot propagate past the edge.
@@ -34,7 +34,7 @@ def validate_schema_version(schema_version: str) -> str:
 
 
 class ErrorCode(StrEnum):
-    """Stable machine-readable wire error codes across Hiding Face v1."""
+    """Stable machine-readable wire error codes across Isidore v1."""
 
     COMPLIANCE_ATTESTATION_REQUIRED = "COMPLIANCE_ATTESTATION_REQUIRED"
     ATTESTATION_INVALID = "ATTESTATION_INVALID"

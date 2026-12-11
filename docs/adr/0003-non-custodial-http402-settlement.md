@@ -22,7 +22,7 @@ using an in-flight lock plus durable `SpentPaymentStore`.
 
 ## Consequences
 
-- Hiding Face takes zero custody and zero protocol fees, staying purely
+- Isidore takes zero custody and zero protocol fees, staying purely
   non-custodial open-source software.
 - Voluntary donations to `0x243eeB1ae280044bcAA675185f1907477dfFd6a5`
   remain strictly separated and designated solely for legal maintenance

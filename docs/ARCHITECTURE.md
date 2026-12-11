@@ -1,9 +1,9 @@
 # Architecture
 
-Hiding Face separates AI model distribution into four orthogonal layers
+Isidore separates AI model distribution into four orthogonal layers
 so identity verification never touches model weights or peer logs.
 
-## 1. Content-Addressed Store (`hidingface.store`)
+## 1. Content-Addressed Store (`isidore.store`)
 
 When a publisher packs a model directory or weight file:
 
@@ -15,10 +15,10 @@ When a publisher packs a model directory or weight file:
 3. `crypto.compute_merkle_root` computes a domain-separated binary
    SHA-256 Merkle root (`0x00 || leaf` for leaves, `0x01 || left || right`
    for interior nodes).
-4. The manifest (`.hfm.json`) records metadata, file entries, chunk
+4. The manifest (`.ism.json`) records metadata, file entries, chunk
    hashes, and an optional Ed25519 publisher signature.
 
-## 2. Adaptive Policy Engine (`hidingface.policy`)
+## 2. Adaptive Policy Engine (`isidore.policy`)
 
 `evaluate_manifest` classifies every model purely from its manifest and
 an active JSON rulepack:
@@ -32,7 +32,7 @@ an active JSON rulepack:
 - `blocked`: Contains unsafe weight formats, or is refused locally by a
   policy such as `open-local-only`.
 
-## 3. Zero-PII Attestations and Ledger (`hidingface.attestation`)
+## 3. Zero-PII Attestations and Ledger (`isidore.attestation`)
 
 A regulated Identity Attestation Provider (IAP) verifies a user off-band
 and mints a short-lived Ed25519 `ComplianceAttestationToken` containing:
@@ -49,11 +49,11 @@ Peers verify the token offline without contacting the IAP. For covered
 transfers, the peer appends an entry to `state/receipts.jsonl` chained
 by `prev_hash -> entry_hash`. No personal data enters the ledger.
 
-## 4. Decentralized P2P Swarm (`hidingface.swarm`)
+## 4. Decentralized P2P Swarm (`isidore.swarm`)
 
 - `SwarmNode` serves `/v1/health`, `/v1/peers`, `/v1/models`,
   `/v1/manifests/{ref}`, and `/v1/chunks/{merkle_root}/{chunk_sha256}`.
-- Chunk requests for `covered` models without a valid `X-HidingFace-Attestation`
+- Chunk requests for `covered` models without a valid `X-Isidore-Attestation`
   header receive HTTP `403` and zero weight bytes.
 - `SwarmClient` expands seed peers via Peer Exchange (`/v1/peers`),
   fetches chunks in parallel across peers, verifies every chunk hash on

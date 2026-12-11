@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from hidingface._io import append_jsonl_durable, file_lock
-from hidingface.crypto import (
+from isidore._io import append_jsonl_durable, file_lock
+from isidore.crypto import (
     DEFAULT_SIG_ALG,
     KeyPair,
     UnsupportedAlgorithmError,
@@ -32,7 +32,7 @@ from hidingface.crypto import (
     sign_payload,
     verify_payload,
 )
-from hidingface.security import SecurityError, validate_peer_url
+from isidore.security import SecurityError, validate_peer_url
 
 EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
 TX_HASH_RE = re.compile(r"^0x[a-fA-F0-9]{64}$")

@@ -1,4 +1,4 @@
-"""Zero-PII Anti-Spy Bot Sentinel for Hiding Face P2P Nodes.
+"""Zero-PII Anti-Spy Bot Sentinel for Isidore P2P Nodes.
 
 Detects, rate-limits, challenges, and bans surveillance crawlers, existence-oracle
 probers, metadata harvesters, and credential-stuffing bots WITHOUT storing client
@@ -10,7 +10,7 @@ IP addresses on disk and WITHOUT blocking legitimate human users:
    after salt rotation or restart.
 2. Zero-False-Positive Honeypot Traps: requests to non-protocol crawler paths
    (`/admin`, `/.env`, `/metrics`, `/v1/users`, `/v1/logs`, `/debug`) trigger
-   an immediate ban because real Hiding Face clients never touch them.
+   an immediate ban because real Isidore clients never touch them.
 3. Behavioral Spying Detection:
    - Existence-oracle probing (404 flooding on `/v1/manifests/*` or `/v1/chunks/*`)
    - Swarm/PEX harvesting (excessive `/v1/peers` + `/v1/models` scrape bursts)

@@ -12,14 +12,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hidingface.crypto import (
+from isidore.crypto import (
     DEFAULT_SIG_ALG,
     KeyPair,
     UnsupportedAlgorithmError,
     sign_payload,
     verify_payload,
 )
-from hidingface.types import (
+from isidore.types import (
     AssuranceLevel,
     ComplianceTier,
     ModelManifest,

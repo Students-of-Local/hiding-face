@@ -9,10 +9,10 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from hidingface import (
+from isidore import (
     GENESIS_PARENT,
     GovernanceState,
-    HidingFaceVCS,
+    IsidoreVCS,
     HybridKemKeyPair,
     KeyIdentity,
     KeyPair,
@@ -31,7 +31,7 @@ from hidingface import (
     sign_ci_attestation,
     sync_vcs_from_peers,
 )
-from hidingface.ci_mesh import CI_JOB_AAD, _http_request
+from isidore.ci_mesh import CI_JOB_AAD, _http_request
 
 
 def test_private_e2ee_ci_mesh_quorum_merge_and_zero_plaintext_wire(tmp_path: Path) -> None:
@@ -54,7 +54,7 @@ def test_private_e2ee_ci_mesh_quorum_merge_and_zero_plaintext_wire(tmp_path: Pat
         },
     )
 
-    vcs = HidingFaceVCS(tmp_path / "local_vcs")
+    vcs = IsidoreVCS(tmp_path / "local_vcs")
     vcs.init_repo(gov)
     genesis_files = {"src/app.py": b"def version():\n    return 1\n"}
     genesis = build_commit(genesis_files, GENESIS_PARENT, "m1", "genesis")
@@ -109,7 +109,7 @@ def test_private_e2ee_ci_mesh_quorum_merge_and_zero_plaintext_wire(tmp_path: Pat
                 url1,
                 "/v1/ci/verify",
                 body=json.dumps({"encrypted": True, "envelope": bad_env}).encode("utf-8"),
-                headers={"X-HidingFace-Encrypted": "1"},
+                headers={"X-Isidore-Encrypted": "1"},
             )
             assert st_tamper == 400
 
@@ -208,7 +208,7 @@ def test_githubless_p2p_vcs_sync_verifies_full_chain_locally(tmp_path: Path) -> 
     )
 
     seed_store = ModelStore(tmp_path / "seed_peer")
-    seed_vcs = HidingFaceVCS(seed_store.state_dir / "vcs")
+    seed_vcs = IsidoreVCS(seed_store.state_dir / "vcs")
     seed_vcs.init_repo(genesis_gov)
 
     f1 = {"src/core.py": b"VALUE = 1\n"}
@@ -216,7 +216,7 @@ def test_githubless_p2p_vcs_sync_verifies_full_chain_locally(tmp_path: Path) -> 
     c1 = c1.with_maintainer_signature("m1", m1).with_maintainer_signature("m2", m2)
     h1 = seed_vcs.apply_commit(c1, f1)
 
-    f2 = {"src/core.py": b"VALUE = 2\n", "README.md": b"# Hiding Face P2P VCS\n"}
+    f2 = {"src/core.py": b"VALUE = 2\n", "README.md": b"# Isidore P2P VCS\n"}
     c2 = build_commit(
         f2,
         h1,
@@ -231,7 +231,7 @@ def test_githubless_p2p_vcs_sync_verifies_full_chain_locally(tmp_path: Path) -> 
     h2 = seed_vcs.apply_commit(c2, f2)
 
     seed_node = SwarmNode(store=seed_store, policy=load_policy("trace-act-hr11301"), port=0)
-    fresh_vcs = HidingFaceVCS(tmp_path / "fresh_zero_github_peer" / "vcs")
+    fresh_vcs = IsidoreVCS(tmp_path / "fresh_zero_github_peer" / "vcs")
 
     async def _run() -> None:
         seed_url = await seed_node.start()
@@ -291,7 +291,7 @@ def test_blind_encrypted_swarm_relay_over_live_p2p_node(tmp_path: Path) -> None:
             msg = fetched[0]
             # Bob unwraps the swarm group key and decrypts the relayed ciphertext
             bob_group_key = coord.unwrap_group_key(sid, "bob", bob_kp, epoch=int(msg["epoch"]))
-            aad = f"hidingface:swarm:msg:v1:{sid}:{msg['epoch']}:{msg['sender_id']}:{msg['kind']}".encode("utf-8")
+            aad = f"isidore:swarm:msg:v1:{sid}:{msg['epoch']}:{msg['sender_id']}:{msg['kind']}".encode("utf-8")
             pt = AESGCM(bob_group_key).decrypt(
                 base64.b64decode(msg["nonce_b64"]),
                 base64.b64decode(msg["ciphertext_b64"]),

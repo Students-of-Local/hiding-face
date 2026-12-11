@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface.attestation import (
+from isidore.attestation import (
     AttestationError,
     LocalEd25519IAP,
     ReceiptLedger,
@@ -15,8 +15,8 @@ from hidingface.attestation import (
     encode_token_header,
     verify_attestation_token,
 )
-from hidingface.crypto import KeyPair
-from hidingface.types import (
+from isidore.crypto import KeyPair
+from isidore.types import (
     AssuranceLevel,
     ComplianceAttestationToken,
     ComplianceTier,

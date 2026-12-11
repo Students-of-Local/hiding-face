@@ -24,9 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hidingface._io import atomic_write_text, file_lock
-from hidingface.ci_mesh import _http_request
-from hidingface.crypto import (
+from isidore._io import atomic_write_text, file_lock
+from isidore.ci_mesh import _http_request
+from isidore.crypto import (
     DEFAULT_SIG_ALG,
     KeyPair,
     UnsupportedAlgorithmError,
@@ -34,7 +34,7 @@ from hidingface.crypto import (
     sign_payload,
     verify_payload,
 )
-from hidingface.security import SecurityError, validate_peer_url
+from isidore.security import SecurityError, validate_peer_url
 
 ALLOWED_GOSSIP_SERVICES = frozenset({"models", "ci_verify", "vcs", "swarm_relay", "inference"})
 MAX_GOSSIP_TABLE_SIZE = 1024

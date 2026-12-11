@@ -1,6 +1,6 @@
-# Contributing to Hiding Face
+# Contributing to Isidore
 
-Hiding Face is clean-room, MIT-licensed open-source software under
+Isidore is clean-room, MIT-licensed open-source software under
 [Students of Local](https://github.com/Students-of-Local).
 
 ## Rules

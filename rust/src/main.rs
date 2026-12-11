@@ -1,20 +1,20 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
 
-//! Standalone memory-safe `hidf` CLI binary for Hiding Face Protocol v1.
+//! Standalone memory-safe `isid` CLI binary for Isidore Protocol v1.
 //!
 //! Zero external runtime dependencies: verifies manifests, composes
 //! multi-jurisdiction policy rulepacks, checks post-quantum capabilities,
 //! and audits cross-language conformance vectors directly from a static binary.
 
-use hidingface_core::crypto::{
+use isidore_core::crypto::{
     compute_merkle_root, hash_hex, supported_hash_algorithms, supported_signature_algorithms,
     verify_payload, DEFAULT_HASH_ALG, DEFAULT_SIG_ALG,
 };
-use hidingface_core::policy::{compose_policies, PolicyRulepack};
-use hidingface_core::security::{sanitize_relative_path, validate_model_id, validate_schema_version};
-use hidingface_core::vcs::{verify_commit_quorum_and_ci, GovernanceState, VcsCommit};
-use hidingface_core::{DONATION_EVM_ADDRESS, PROTOCOL_VERSION, SUPPORTED_SCHEMA_MAJOR};
+use isidore_core::policy::{compose_policies, PolicyRulepack};
+use isidore_core::security::{sanitize_relative_path, validate_model_id, validate_schema_version};
+use isidore_core::vcs::{verify_commit_quorum_and_ci, GovernanceState, VcsCommit};
+use isidore_core::{DONATION_EVM_ADDRESS, PROTOCOL_VERSION, SUPPORTED_SCHEMA_MAJOR};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::env;
@@ -24,21 +24,21 @@ use std::process::ExitCode;
 
 fn print_usage() {
     eprintln!(
-        "hidf (Hiding Face Rust core v{})\n\n\
+        "isid (Isidore Rust core v{})\n\n\
          USAGE:\n\
-           hidf capabilities\n\
-           hidf verify-manifest <manifest.hfm.json>\n\
-           hidf verify-commit <commit.json> <governance.json>\n\
-           hidf hash-tree <directory> [hash_alg]\n\
-           hidf policy-compose <policy1.json> <policy2.json> [...]\n\
-           hidf donate\n",
+           isid capabilities\n\
+           isid verify-manifest <manifest.ism.json>\n\
+           isid verify-commit <commit.json> <governance.json>\n\
+           isid hash-tree <directory> [hash_alg]\n\
+           isid policy-compose <policy1.json> <policy2.json> [...]\n\
+           isid donate\n",
         env!("CARGO_PKG_VERSION")
     );
 }
 
 fn cmd_capabilities() -> ExitCode {
     let out = json!({
-        "implementation": "rust-hidingface-core",
+        "implementation": "rust-isidore-core",
         "version": env!("CARGO_PKG_VERSION"),
         "protocol_versions": [PROTOCOL_VERSION],
         "schema_major": SUPPORTED_SCHEMA_MAJOR,
@@ -54,8 +54,8 @@ fn cmd_capabilities() -> ExitCode {
 
 fn cmd_donate() -> ExitCode {
     let out = json!({
-        "project": "Hiding Face",
-        "purpose": "Voluntary legal maintenance, compliance tracking, and open-source upkeep of the Hiding Face framework only. No hosted models, relays, or services are sold or granted.",
+        "project": "Isidore",
+        "purpose": "Voluntary legal maintenance, compliance tracking, and open-source upkeep of the Isidore framework only. No hosted models, relays, or services are sold or granted.",
         "evm_address": DONATION_EVM_ADDRESS,
         "networks": ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon"],
         "ethereum_uri": format!("ethereum:{DONATION_EVM_ADDRESS}"),
@@ -315,7 +315,7 @@ fn cmd_hash_tree(dir: &str, hash_alg: &str) -> ExitCode {
                     "tree_root": root_hex,
                     "files_hashed": files.len(),
                     "hash_alg": hash_alg,
-                    "implementation": "rust-hidingface-core",
+                    "implementation": "rust-isidore-core",
                 }))
                 .unwrap_or_default()
             );

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     HYBRID_PQ_SIG_ALG,
     AmorphousSecurityGate,
     AntiSpySentinel,
@@ -40,8 +40,8 @@ from hidingface import (
     scan_artifact_deep,
     solve_pow_challenge,
 )
-from hidingface.cli import main as cli_main
-from hidingface.swarm import _http_get
+from isidore.cli import main as cli_main
+from isidore.swarm import _http_get
 
 
 def _make_valid_safetensors(path: Path, n_floats: int = 16) -> None:

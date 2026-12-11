@@ -1,6 +1,6 @@
 """Decentralized Git-Like Content-Addressed VCS, Quorum Governance & Decentralized CI.
 
-Designed so Hiding Face survives any centralized GitHub/forge takedown while
+Designed so Isidore survives any centralized GitHub/forge takedown while
 making it impossible for any single maintainer (even a founder) to push
 malware or unverified regressions:
 
@@ -28,8 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hidingface._io import atomic_write_bytes, atomic_write_text, file_lock
-from hidingface.crypto import (
+from isidore._io import atomic_write_bytes, atomic_write_text, file_lock
+from isidore.crypto import (
     DEFAULT_HASH_ALG,
     DEFAULT_SIG_ALG,
     KeyPair,
@@ -41,8 +41,8 @@ from hidingface.crypto import (
     sign_payload,
     verify_payload,
 )
-from hidingface.scanner import FORBIDDEN_EXECUTABLE_MAGICS
-from hidingface.security import SecurityError, sanitize_relative_path
+from isidore.scanner import FORBIDDEN_EXECUTABLE_MAGICS
+from isidore.security import SecurityError, sanitize_relative_path
 
 GENESIS_PARENT = "0" * 64
 
@@ -651,7 +651,7 @@ def verify_commit_against_governance(
             )
 
 
-class HidingFaceVCS:
+class IsidoreVCS:
     """Durable, self-hosted P2P content-addressed VCS replacing centralized Git hosts."""
 
     def __init__(self, root: Path) -> None:

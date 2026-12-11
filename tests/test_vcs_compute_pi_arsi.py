@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     GENESIS_PARENT,
     HYBRID_PQ_SIG_ALG,
     ArsiError,
@@ -21,7 +21,7 @@ from hidingface import (
     ComputeMeshRegistry,
     EchoTestBackend,
     GovernanceState,
-    HidingFaceVCS,
+    IsidoreVCS,
     KeyIdentity,
     KeyPair,
     LoraAdapterSpec,
@@ -44,8 +44,8 @@ from hidingface import (
     scan_source_tree_for_malware,
     sign_ci_attestation,
 )
-from hidingface.cli import main as cli_main
-from hidingface.swarm import _http_get
+from isidore.cli import main as cli_main
+from isidore.swarm import _http_get
 
 
 def _make_valid_gguf(path: Path) -> None:
@@ -77,7 +77,7 @@ def test_decentralized_vcs_quorum_governance_and_founder_proof_malware_gate(tmp_
             "ci-node-2": KeyIdentity("ci-node-2", ci2_kp.public_key_b64, sig_alg),
         },
     )
-    vcs = HidingFaceVCS(tmp_path / "vcs")
+    vcs = IsidoreVCS(tmp_path / "vcs")
     vcs.init_repo(gov)
 
     # 1. Genesis commit requires 2-of-2 maintainer quorum
@@ -207,7 +207,7 @@ def test_lora_compute_mesh_and_pi_harness_runtime(tmp_path: Path) -> None:
         store=store,
         local_backend=EchoTestBackend(),
         policy=pol,
-        system_prompt="You are an unmodified Hiding Face security maintainer.",
+        system_prompt="You are an unmodified Isidore security maintainer.",
         tools=[tool],
     )
     assert pi.invoke_tool("sha_check", {"x": 7}) == "ok:7"
@@ -226,7 +226,7 @@ def test_lora_compute_mesh_and_pi_harness_runtime(tmp_path: Path) -> None:
     assert res.lora_root == lora_manifest.merkle_root
     expected_bundle = compute_agent_bundle_root(
         base_model_merkle_root=base_manifest.merkle_root,
-        system_prompt="You are an unmodified Hiding Face security maintainer.",
+        system_prompt="You are an unmodified Isidore security maintainer.",
         tool_names=("sha_check",),
         lora_merkle_root=lora_manifest.merkle_root,
     )
@@ -256,7 +256,7 @@ def test_p_vs_np_arsi_vulnerability_fix_and_speedup_verification(tmp_path: Path)
     lora_root = "2" * 64
     approved_bundle = compute_agent_bundle_root(
         base_model_merkle_root=base_root,
-        system_prompt="Autonomous Hiding Face Security & Performance Maintainer v1",
+        system_prompt="Autonomous Isidore Security & Performance Maintainer v1",
         tool_names=("pytest", "scan"),
         lora_merkle_root=lora_root,
     )
@@ -403,7 +403,7 @@ def test_swarm_mesh_endpoints_and_new_cli_commands(tmp_path: Path, capsys: pytes
     t_out = json.loads(capsys.readouterr().out)
     assert t_out["kind"] == "vulnerability_fix"
 
-    # Pack local model and run via `hidf pi run`
+    # Pack local model and run via `isid pi run`
     gguf = tmp_path / "pi_demo.gguf"
     _make_valid_gguf(gguf)
     store.pack_model(
@@ -450,7 +450,7 @@ def test_swarm_mesh_endpoints_and_new_cli_commands(tmp_path: Path, capsys: pytes
 
 
 def test_courage_family_profiles_and_exact_model_merkle_spot_audit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from hidingface import (
+    from isidore import (
         DEFAULT_ARSI_MODEL_ID,
         ExactModelChunkProof,
         build_exact_model_spot_proof,

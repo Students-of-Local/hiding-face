@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Audited crypto-agile primitives matching Python `hidingface.crypto` byte-for-byte.
+//! Audited crypto-agile primitives matching Python `isidore.crypto` byte-for-byte.
 //!
 //! Supports:
 //! - Hashes: `sha256`, `sha512`, `sha3_256`, `sha3_512`, `blake2b` (256-bit)
@@ -138,7 +138,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 /// Domain-separated binary Merkle root matching Python `compute_merkle_root`.
 pub fn compute_merkle_root(leaf_hashes: &[String], hash_alg: &str) -> Result<String, CryptoError> {
     if leaf_hashes.is_empty() {
-        return hash_hex(b"hidingface:merkle:empty", hash_alg);
+        return hash_hex(b"isidore:merkle:empty", hash_alg);
     }
     let mut level: Vec<String> = Vec::with_capacity(leaf_hashes.len());
     for h in leaf_hashes {
@@ -180,7 +180,7 @@ pub fn create_blinded_commitment(
         }
     };
     let mut buf = Vec::with_capacity(24 + salt.len() + subject_secret.len());
-    buf.extend_from_slice(b"hidingface:subject:v1:");
+    buf.extend_from_slice(b"isidore:subject:v1:");
     buf.extend_from_slice(&salt);
     buf.push(b':');
     buf.extend_from_slice(subject_secret.as_bytes());

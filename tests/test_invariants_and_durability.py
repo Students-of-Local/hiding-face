@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from hidingface._io import atomic_write_bytes, decode_chunked_body
-from hidingface.attestation import ReceiptLedger
-from hidingface.crypto import compute_merkle_root, generate_merkle_proof, sha256_hex, verify_merkle_proof
-from hidingface.payments import PaymentError, SpentPaymentStore
-from hidingface.policy import evaluate_metadata, load_policy
-from hidingface.store import ModelStore
-from hidingface.swarm import SwarmNode, _http_get
-from hidingface.types import ComplianceTier, ModelMetadata, TransferAction
+from isidore._io import atomic_write_bytes, decode_chunked_body
+from isidore.attestation import ReceiptLedger
+from isidore.crypto import compute_merkle_root, generate_merkle_proof, sha256_hex, verify_merkle_proof
+from isidore.payments import PaymentError, SpentPaymentStore
+from isidore.policy import evaluate_metadata, load_policy
+from isidore.store import ModelStore
+from isidore.swarm import SwarmNode, _http_get
+from isidore.types import ComplianceTier, ModelMetadata, TransferAction
 
 
 def test_property_merkle_invariants_across_1_to_33_leaves() -> None:
@@ -119,7 +119,7 @@ def test_atomic_write_bytes_and_protocol_version_header(tmp_path: Path) -> None:
         try:
             status, headers, _ = await _http_get(url, "/v1/health")
             assert status == 200
-            assert headers.get("x-hidingface-protocol") == "1"
+            assert headers.get("x-isidore-protocol") == "1"
         finally:
             await node.stop()
 

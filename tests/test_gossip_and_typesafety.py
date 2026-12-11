@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-import hidingface
-from hidingface import (
+import isidore
+from isidore import (
     GossipError,
     HybridKemKeyPair,
     KeyPair,
@@ -161,6 +161,6 @@ def test_live_multi_hop_decentralized_gossip_discovery(tmp_path: Path) -> None:
 
 
 def test_pep561_py_typed_marker_is_packaged() -> None:
-    pkg_dir = Path(hidingface.__file__).resolve().parent
+    pkg_dir = Path(isidore.__file__).resolve().parent
     assert (pkg_dir / "py.typed").is_file()
-    assert hidingface.__version__ == "1.0.0"
+    assert isidore.__version__ == "2.0.0"

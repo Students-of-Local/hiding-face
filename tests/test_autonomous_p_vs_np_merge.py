@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     COURAGE_CHARTER_PROMPT,
     GENESIS_PARENT,
     AgentTrustTier,
@@ -17,7 +17,7 @@ from hidingface import (
     ArsiTaskKind,
     AutonomousPvsNPMerger,
     GovernanceState,
-    HidingFaceVCS,
+    IsidoreVCS,
     HypothesisPrereg,
     KeyIdentity,
     KeyPair,
@@ -65,7 +65,7 @@ def _setup_autonomous_vcs(tmp_path: Path):
         allow_autonomous_arsi_merge=True,
     )
 
-    vcs = HidingFaceVCS(tmp_path / "vcs")
+    vcs = IsidoreVCS(tmp_path / "vcs")
     vcs.init_repo(gov)
     g_files = {"src/parser.py": b"def parse(x):\n    return x\n"}
     g_commit = build_commit(g_files, GENESIS_PARENT, "human-1", "genesis")
@@ -90,7 +90,7 @@ def _setup_autonomous_vcs(tmp_path: Path):
 
 def test_autonomous_p_vs_np_auto_merge_and_append_only_epistemic_ledger(tmp_path: Path) -> None:
     env = _setup_autonomous_vcs(tmp_path)
-    vcs: HidingFaceVCS = env["vcs"]
+    vcs: IsidoreVCS = env["vcs"]
     board = ArsiTaskBoard(tmp_path / "tasks.json")
     ledger = ArsiExperimentLedger(tmp_path / "experiments.jsonl")
     objections = ArsiObjectionRegistry(tmp_path / "objections.json")

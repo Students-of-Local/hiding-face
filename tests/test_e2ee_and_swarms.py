@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from hidingface import (
+from isidore import (
     CLASSICAL_KEM_ALG,
     HYBRID_PQ_KEM_ALG,
     EchoTestBackend,
@@ -40,8 +40,8 @@ from hidingface import (
     pq_kem_native_available,
     seal_envelope,
 )
-from hidingface.cli import main as cli_main
-from hidingface.swarm import _http_get
+from isidore.cli import main as cli_main
+from isidore.swarm import _http_get
 
 
 def test_hybrid_pq_kem_aead_and_encrypted_vault_zero_plaintext_on_disk(tmp_path: Path) -> None:

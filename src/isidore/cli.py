@@ -1,4 +1,4 @@
-"""Command-line interface for Hiding Face (`hidf` / `hidingface`)."""
+"""Command-line interface for Isidore (`isid` / `isidore`)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import sys
 import threading
 from pathlib import Path
 
-from hidingface.amorphous import AmorphousSecurityGate
-from hidingface.arsi import (
+from isidore.amorphous import AmorphousSecurityGate
+from isidore.arsi import (
     ArsiExperimentLedger,
     ArsiObjectionRegistry,
     ArsiTaskBoard,
@@ -18,7 +18,7 @@ from hidingface.arsi import (
     courage_polyglot_curriculum,
     list_courage_profiles,
 )
-from hidingface.attestation import (
+from isidore.attestation import (
     LocalEd25519IAP,
     ReceiptLedger,
     RevocationList,
@@ -26,29 +26,29 @@ from hidingface.attestation import (
     TrustedIssuerRegistry,
     verify_attestation_token,
 )
-from hidingface.catalog import ModelTrustRegistry, auto_group_manifests
-from hidingface.ci import UltrafastCIRunner, collect_repo_source_files
-from hidingface.ci_mesh import PrivateCIMeshClient, PrivateCIVerifier, sync_vcs_from_peers
-from hidingface.compute import ComputeMeshRegistry, OperatorSchedulePolicy, create_compute_offer
-from hidingface.crypto import (
+from isidore.catalog import ModelTrustRegistry, auto_group_manifests
+from isidore.ci import UltrafastCIRunner, collect_repo_source_files
+from isidore.ci_mesh import PrivateCIMeshClient, PrivateCIVerifier, sync_vcs_from_peers
+from isidore.compute import ComputeMeshRegistry, OperatorSchedulePolicy, create_compute_offer
+from isidore.crypto import (
     DEFAULT_HASH_ALG,
     DEFAULT_SIG_ALG,
     KeyPair,
     supported_hash_algorithms,
     supported_signature_algorithms,
 )
-from hidingface.e2ee import (
+from isidore.e2ee import (
     HybridKemKeyPair,
     LocalEncryptedVault,
     decrypt_file_from_peer,
     encrypt_file_for_peer,
 )
-from hidingface.gossip import (
+from isidore.gossip import (
     PeerGossipTable,
     gossip_sync_round,
     sign_peer_announcement,
 )
-from hidingface.inference import (
+from isidore.inference import (
     EchoTestBackend,
     InferenceClient,
     InferenceNode,
@@ -56,13 +56,13 @@ from hidingface.inference import (
     OpenAICompatibleBackend,
     PaymentRequiredError,
 )
-from hidingface.integrations import (
-    HidingFaceMcpServer,
+from isidore.integrations import (
+    IsidoreMcpServer,
     LocalOpenAIGateway,
     install_git_hook,
     resolve_model,
 )
-from hidingface.payments import (
+from isidore.payments import (
     CryptoPaymentProof,
     EvmJsonRpcVerifier,
     InferenceInvoice,
@@ -71,33 +71,33 @@ from hidingface.payments import (
     SignedVoucherVerifier,
     create_onchain_tx_proof,
 )
-from hidingface.policy import (
+from isidore.policy import (
     DEFAULT_POLICY_NAME,
     evaluate_manifest,
     list_bundled_policies,
     load_policies,
     load_policy,
 )
-from hidingface.reputation import (
+from isidore.reputation import (
     PseudonymLeaderboard,
     SeederIdentity,
     TrustNotary,
     change_mask,
 )
-from hidingface.runtime import PiHarnessRuntime
-from hidingface.scanner import scan_artifact_deep
-from hidingface.store import DEFAULT_CHUNK_SIZE, ModelStore
-from hidingface.swarm import SwarmClient, SwarmNode
-from hidingface.swarms import SwarmCoordinator, SwarmKind
-from hidingface.training import TrainingProvenance, TrainingPublisher
-from hidingface.vcs import GENESIS_PARENT, HidingFaceVCS, build_commit
-from hidingface.types import (
+from isidore.runtime import PiHarnessRuntime
+from isidore.scanner import scan_artifact_deep
+from isidore.store import DEFAULT_CHUNK_SIZE, ModelStore
+from isidore.swarm import SwarmClient, SwarmNode
+from isidore.swarms import SwarmCoordinator, SwarmKind
+from isidore.training import TrainingProvenance, TrainingPublisher
+from isidore.vcs import GENESIS_PARENT, IsidoreVCS, build_commit
+from isidore.types import (
     AssuranceLevel,
     ComplianceAttestationToken,
     ModelMetadata,
     TransferAction,
 )
-from hidingface.ui import LocalConsoleServer
+from isidore.ui import LocalConsoleServer
 
 
 def _load_or_create_keypair(path: Path, sig_alg: str = DEFAULT_SIG_ALG) -> KeyPair:
@@ -386,7 +386,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     async def _run() -> None:
         url = await node.start()
-        print(f"Hiding Face P2P node listening at {url} (policy={policy.policy_id})", flush=True)
+        print(f"Isidore P2P node listening at {url} (policy={policy.policy_id})", flush=True)
         try:
             await asyncio.Future()
         except asyncio.CancelledError:
@@ -462,7 +462,7 @@ def _cmd_provide(args: argparse.Namespace) -> int:
     async def _run() -> None:
         url = await node.start()
         price_desc = "free" if pricing is None else f"{pricing.price_per_1k_tokens_atomic} {pricing.asset} atomic/1k tok -> {pricing.recipient_address}"
-        print(f"Hiding Face inference provider listening at {url} (policy={policy.policy_id}, pricing={price_desc})", flush=True)
+        print(f"Isidore inference provider listening at {url} (policy={policy.policy_id}, pricing={price_desc})", flush=True)
         try:
             await asyncio.Future()
         except asyncio.CancelledError:
@@ -588,7 +588,7 @@ def _cmd_mask(args: argparse.Namespace) -> int:
 
     if args.mask_cmd == "show":
         if not mask_path.is_file():
-            raise FileNotFoundError("No local seeder mask initialized yet. Run `hidf mask init --pseudonym <name>`.")
+            raise FileNotFoundError("No local seeder mask initialized yet. Run `isid mask init --pseudonym <name>`.")
         ident = SeederIdentity.load(mask_path)
         entry = lb.get_entry(ident.mask_id)
         out = ident.public_summary()
@@ -600,7 +600,7 @@ def _cmd_mask(args: argparse.Namespace) -> int:
 
     if args.mask_cmd == "change":
         if not mask_path.is_file():
-            raise FileNotFoundError("No local seeder mask initialized yet. Run `hidf mask init --pseudonym <name>`.")
+            raise FileNotFoundError("No local seeder mask initialized yet. Run `isid mask init --pseudonym <name>`.")
         ident = SeederIdentity.load(mask_path)
         notary_kp = _load_or_create_keypair(store.state_dir / "local_notary_key.json", sig_alg=args.sig_alg or ident.keypair.sig_alg)
         notary = TrustNotary(notary_id="local-notary", keypair=notary_kp)
@@ -645,7 +645,7 @@ def _cmd_security_audit(args: argparse.Namespace) -> int:
 
 def _cmd_vcs(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    vcs = HidingFaceVCS(store.state_dir / "vcs")
+    vcs = IsidoreVCS(store.state_dir / "vcs")
     if args.vcs_cmd == "status":
         if not vcs.is_initialized():
             print(json.dumps({"initialized": False, "head": None, "commits": 0}, indent=2))
@@ -1081,7 +1081,7 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
-    server = HidingFaceMcpServer(store=store, repo_root=Path(args.repo))
+    server = IsidoreMcpServer(store=store, repo_root=Path(args.repo))
     return server.serve_stdio()
 
 
@@ -1134,8 +1134,8 @@ def _cmd_gossip(args: argparse.Namespace) -> int:
 
 def _cmd_donate(args: argparse.Namespace) -> int:
     info = {
-        "project": "Hiding Face",
-        "purpose": "Voluntary legal maintenance, compliance tracking, and open-source upkeep of the Hiding Face framework only. No hosted models, relays, or services are sold or granted.",
+        "project": "Isidore",
+        "purpose": "Voluntary legal maintenance, compliance tracking, and open-source upkeep of the Isidore framework only. No hosted models, relays, or services are sold or granted.",
         "evm_address": DONATION_EVM_ADDRESS,
         "networks": ["Ethereum", "Base", "Arbitrum", "Optimism", "Polygon"],
         "ethereum_uri": f"ethereum:{DONATION_EVM_ADDRESS}",
@@ -1144,7 +1144,7 @@ def _cmd_donate(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(info, indent=2))
     else:
-        print(f"Hiding Face Framework Legal Maintenance Address (ETH / USDC / EVM): {DONATION_EVM_ADDRESS}")
+        print(f"Isidore Framework Legal Maintenance Address (ETH / USDC / EVM): {DONATION_EVM_ADDRESS}")
         print(f"Purpose:    {info['purpose']}")
         print(f"Networks:   {', '.join(info['networks'])}")
         print(f"Wallet URI: {info['ethereum_uri']}")
@@ -1156,7 +1156,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     store = ModelStore(Path(args.data_dir) if args.data_dir else None)
     server = LocalConsoleServer(store=store, policy_name=args.policy, host=args.host, port=args.port)
     url = server.start()
-    print(f"Hiding Face local console running at {url} (Ctrl+C to stop)", flush=True)
+    print(f"Isidore local console running at {url} (Ctrl+C to stop)", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:
@@ -1168,8 +1168,8 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="hidf",
-        description="Hiding Face (`hidf` / `hidingface`): privacy-preserving, crypto-agile, post-quantum-ready P2P model distribution and inference framework.",
+        prog="isid",
+        description="Isidore (`isid` / `isidore`): privacy-preserving, crypto-agile, post-quantum-ready P2P model distribution and inference framework.",
     )
     parser.add_argument("--data-dir", default=None, help="Override local cache/store directory.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1316,7 +1316,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--proxy", default=None, help="Optional SOCKS5h/Tor proxy URL.")
     p_inf.set_defaults(func=_cmd_infer)
 
-    p_ui = sub.add_parser("ui", help="Start the local Hiding Face web console (127.0.0.1 only).")
+    p_ui = sub.add_parser("ui", help="Start the local Isidore web console (127.0.0.1 only).")
     p_ui.add_argument("--host", default="127.0.0.1")
     p_ui.add_argument("--port", type=int, default=8768)
     p_ui.add_argument("--policy", default=DEFAULT_POLICY_NAME)
@@ -1466,7 +1466,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sset.add_argument("--max-upload-kbps", type=int, default=None)
     p_sch.set_defaults(func=_cmd_schedule)
 
-    p_ci = sub.add_parser("ci", help="Run Hiding Face's own ultrafast content-addressed decentralized CI DAG.")
+    p_ci = sub.add_parser("ci", help="Run Isidore's own ultrafast content-addressed decentralized CI DAG.")
     ci_sub = p_ci.add_subparsers(dest="ci_cmd", required=True)
     p_cirun = ci_sub.add_parser("run", help="Run fail-fast malware gate + parallel cached tests + fresh amorphous fuzzing.")
     p_cirun.add_argument("--repo", default=".", help="Repository directory to verify.")
@@ -1525,11 +1525,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--policy", action="append", default=None)
     p_res.set_defaults(func=_cmd_resolve)
 
-    p_mcp = sub.add_parser("mcp", help="Run Hiding Face's zero-dependency Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.")
+    p_mcp = sub.add_parser("mcp", help="Run Isidore's zero-dependency Model Context Protocol (MCP) JSON-RPC 2.0 stdio server.")
     p_mcp.add_argument("--repo", default=".", help="Repository path for MCP CI tool calls.")
     p_mcp.set_defaults(func=_cmd_mcp)
 
-    p_hk = sub.add_parser("hooks", help="Install local Git hooks running Hiding Face's ultrafast decentralized CI gate.")
+    p_hk = sub.add_parser("hooks", help="Install local Git hooks running Isidore's ultrafast decentralized CI gate.")
     hk_sub = p_hk.add_subparsers(dest="hooks_cmd", required=True)
     p_hki = hk_sub.add_parser("install", help="Install a pre-push or pre-commit hook.")
     p_hki.add_argument("--hook", default="pre-push", choices=["pre-push", "pre-commit"])
@@ -1553,7 +1553,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_gs.add_argument("--proxy", default=None)
     p_gsp.set_defaults(func=_cmd_gossip)
 
-    p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Hiding Face.")
+    p_don = sub.add_parser("donate", help="Show the verified crypto donation address for Isidore.")
     p_don.add_argument("--json", action="store_true", help="Output donation details as JSON.")
     p_don.set_defaults(func=_cmd_donate)
 

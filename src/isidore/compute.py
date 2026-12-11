@@ -1,7 +1,7 @@
 """Decentralized LoRA Adapter Support and Bounded Compute Contribution Mesh.
 
 Lets individuals contribute all or a bounded slice of their local GPU/VRAM/CPU
-compute to the Hiding Face network for:
+compute to the Isidore network for:
 - P2P inference (`inference`)
 - Decentralized LoRA fine-tuning & quantization (`lora_train`)
 - Decentralized CI & ARSI P-vs-NP verification (`ci_verify`)
@@ -20,10 +20,10 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from hidingface._io import atomic_write_text, file_lock
-from hidingface.crypto import DEFAULT_SIG_ALG, KeyPair, sign_payload, verify_payload
-from hidingface.payments import PricingSchedule, validate_evm_address
-from hidingface.security import SecurityError, validate_digest_hex, validate_peer_url
+from isidore._io import atomic_write_text, file_lock
+from isidore.crypto import DEFAULT_SIG_ALG, KeyPair, sign_payload, verify_payload
+from isidore.payments import PricingSchedule, validate_evm_address
+from isidore.security import SecurityError, validate_digest_hex, validate_peer_url
 
 
 class ArtifactKind(StrEnum):

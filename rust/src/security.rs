@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Fail-closed security boundary validators matching Python `hidingface.security`.
+//! Fail-closed security boundary validators matching Python `isidore.security`.
 
 use std::path::Path;
 use thiserror::Error;
